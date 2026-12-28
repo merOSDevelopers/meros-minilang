@@ -1,0 +1,11 @@
+# Recursive factorial
+FUNCTION factorial(n)
+    IF n <= 1 THEN
+        RETURN 1
+    ENDIF
+    RETURN n * factorial(n - 1)
+ENDFUNCTION
+
+FOR i = 1 TO 10
+    PRINT STR(i) + "! = " + STR(factorial(i))
+ENDFOR

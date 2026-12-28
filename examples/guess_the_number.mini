@@ -1,0 +1,58 @@
+# Guess the Number - MiniLang example
+FUNCTION rating(tries)
+    IF tries <= 3 THEN
+        RETURN "Legendary!"
+    ELSEIF tries <= 5 THEN
+        RETURN "Very good!"
+    ENDIF
+    RETURN "Just in time!"
+ENDFUNCTION
+
+SET secret = RANDOM(1, 100)
+SET maxTries = 7
+SET won = FALSE
+SET guesses = []
+SET message = "I picked a number between 1 and 100."
+
+# Accept only whole numbers from 1 to 100
+SET valid = []
+FOR i = 1 TO 100
+    PUSH(valid, i)
+ENDFOR
+
+WHILE LEN(guesses) < maxTries AND NOT won
+    SET left = maxTries - LEN(guesses)
+    INPUT guess message + "\nTries left: " + STR(left) + "\nEnter 0 to quit."
+
+    IF NOT guess THEN
+        BREAK
+    ENDIF
+
+    IF NOT CONTAINS(valid, guess) THEN
+        SET message = "Invalid! Enter a whole number from 1 to 100."
+        CONTINUE
+    ENDIF
+
+    IF CONTAINS(guesses, guess) THEN
+        SET message = "You already tried " + STR(guess) + "."
+        CONTINUE
+    ENDIF
+
+    PUSH(guesses, guess)
+
+    IF guess == secret THEN
+        SET won = TRUE
+    ELSEIF guess < secret THEN
+        SET message = STR(guess) + " is too low, go HIGHER."
+    ELSE
+        SET message = STR(guess) + " is too high, go LOWER."
+    ENDIF
+ENDWHILE
+
+IF won THEN
+    PRINT "You got it! The number was " + STR(secret) + "."
+    PRINT "Tries: " + STR(LEN(guesses)) + ". " + rating(LEN(guesses))
+ELSE
+    PRINT "Not this time. The number was " + STR(secret) + "."
+ENDIF
+PRINT "Your guesses: " + JOIN(guesses, ", ")

@@ -1,0 +1,3084 @@
+<html>
+<head>
+<meta http-equiv="Content-Script-Type" content="text/vbscript">
+<title>MiniLang Editor - Build 0.4</title>
+<HTA:APPLICATION
+    ID="MiniLangIDE"
+    APPLICATIONNAME="MiniLang Editor Build 0.4"
+    BORDER="thick"
+    SCROLL="no"
+    SINGLEINSTANCE="yes"
+    WINDOWSTATE="normal"
+/>
+<style>
+    body {
+        margin: 0;
+        padding: 10px;
+        overflow: hidden;
+        background-color: #1e1e1e;
+        color: #e0e0e0;
+        font-family: Consolas, "Courier New", monospace;
+    }
+    #topBar {
+        margin-bottom: 8px;
+    }
+    button {
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 13px;
+        font-weight: bold;
+        padding: 5px 14px;
+        border: none;
+        cursor: hand;
+        margin-right: 6px;
+        margin-bottom: 3px;
+    }
+    #btnRun {
+        background-color: #28a745;
+        color: #ffffff;
+    }
+    #btnClear {
+        background-color: #444444;
+        color: #ffffff;
+    }
+    #btnOpen, #btnSave, #btnSaveAs {
+        background-color: #0e639c;
+        color: #ffffff;
+    }
+    #fileInfo {
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 12px;
+        color: #aaaaaa;
+        margin-left: 6px;
+    }
+    .label {
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 13px;
+        margin-top: 4px;
+        margin-bottom: 4px;
+        color: #cccccc;
+    }
+    #editorTable {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    #lineNums {
+        width: 46px;
+        background-color: #1a1a1a;
+        color: #858585;
+        border: 1px solid #3c3c3c;
+        border-right: none;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        padding-left: 4px;
+        padding-right: 6px;
+        text-align: right;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 14px;
+        line-height: 19px;
+        overflow: hidden;
+    }
+    #codeBox {
+        width: 100%;
+        background-color: #252526;
+        color: #f0f0f0;
+        border: 1px solid #3c3c3c;
+        padding: 8px;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 14px;
+        line-height: 19px;
+        overflow: auto;
+    }
+    #outputBox {
+        width: 100%;
+        background-color: #141414;
+        color: #9cdcfe;
+        border: 1px solid #3c3c3c;
+        padding: 8px;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 14px;
+        overflow: auto;
+    }
+    .out-line {
+        margin: 0;
+        padding: 0;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 14px;
+        line-height: 19px;
+        color: #9cdcfe;
+    }
+    .out-info {
+        margin: 0;
+        padding: 0;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 13px;
+        line-height: 19px;
+        color: #888888;
+    }
+    .out-err {
+        margin: 2px 0;
+        padding: 3px 6px;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 14px;
+        line-height: 19px;
+        color: #ff5555;
+        font-weight: bold;
+        background-color: #2a1212;
+        border-left: 3px solid #ff5555;
+    }
+</style>
+</head>
+<body>
+
+<div id="topBar">
+    <button id="btnRun" onclick="vbscript:RunCode()">Run (F5)</button>
+    <button id="btnClear" onclick="vbscript:ClearOutput()">Clear</button>
+    <button id="btnOpen" onclick="vbscript:OpenFile()">Open</button>
+    <button id="btnSave" onclick="vbscript:SaveFile()">Save</button>
+    <button id="btnSaveAs" onclick="vbscript:SaveFileAs()">Save As</button>
+    <span id="fileInfo">New File</span>
+    <span id="filePickerWrap" style="display:none;"><input type="file" id="filePicker" onchange="vbscript:OnFilePicked()"></span>
+</div>
+
+<div id="codeLabel" class="label">MiniLang Code:</div>
+<table id="editorTable" cellpadding="0" cellspacing="0" width="100%">
+    <tr>
+        <td width="46" valign="top">
+            <textarea id="lineNums" readonly wrap="off" tabindex="-1"></textarea>
+        </td>
+        <td valign="top">
+            <textarea id="codeBox" wrap="off"
+                onscroll="vbscript:SyncScroll()"
+                onkeyup="vbscript:UpdateLineNumbers()"
+                onclick="vbscript:UpdateLineNumbers()"
+                onchange="vbscript:UpdateLineNumbers()"
+                onpaste="vbscript:ScheduleLineUpdate()"
+                oncut="vbscript:ScheduleLineUpdate()"># MiniLang Build 0.4 - Sample Program
+FUNCTION factorial(n)
+    IF n <= 1 THEN
+        RETURN 1
+    ENDIF
+    RETURN n * factorial(n - 1)
+ENDFUNCTION
+
+SET numbers = [10, 20, 30]
+PUSH(numbers, 40)
+PRINT "List: " + STR(numbers) + " (length: " + STR(LEN(numbers)) + ")"
+PRINT "0.1 + 0.2 = " + STR(0.1 + 0.2)
+PRINT "5! = " + STR(factorial(5))
+PRINT "Dice roll: " + STR(RANDOM(1, 6))</textarea>
+        </td>
+    </tr>
+</table>
+
+<div id="outLabel" class="label">Output:</div>
+<div id="outputBox"></div>
+
+<script type="text/vbscript" language="VBScript">
+Option Explicit
+
+' ==============================================================================
+'  MINILANG BUILD 0.4 (VBScript + HTA)
+' ==============================================================================
+
+' --- Token constants ---
+Const TOK_EOF      = 0
+Const TOK_NUM      = 1
+Const TOK_STR      = 2
+Const TOK_BOOL     = 3
+Const TOK_IDENT    = 4
+Const TOK_PLUS     = 5
+Const TOK_MINUS    = 6
+Const TOK_MUL      = 7
+Const TOK_DIV      = 8
+Const TOK_MOD      = 9
+Const TOK_POW      = 10
+Const TOK_EQ       = 11
+Const TOK_NEQ      = 12
+Const TOK_LT       = 13
+Const TOK_GT       = 14
+Const TOK_LTE      = 15
+Const TOK_GTE      = 16
+Const TOK_AND      = 17
+Const TOK_OR       = 18
+Const TOK_NOT      = 19
+Const TOK_LPAREN   = 20
+Const TOK_RPAREN   = 21
+Const TOK_COMMA    = 22
+Const TOK_LBRACKET = 23
+Const TOK_RBRACKET = 24
+
+' --- Expression bytecode opcodes ---
+Const OP_CONST     = 1
+Const OP_VAR       = 2
+Const OP_UNARY     = 3
+Const OP_BIN       = 4
+Const OP_INDEX     = 5
+Const OP_LIST      = 6
+Const OP_CALL      = 7
+
+Const LIST_TAG     = "__ML_LIST__"
+
+' --- Global interpreter and editor state ---
+Dim gDecSep
+Dim gOutputHtml
+Dim gHasOutput
+Dim gLines
+Dim gFunctions
+Dim gLists
+Dim gNextListId
+Dim gScopeStack()
+Dim gScopeTop
+Dim gHasError
+Dim gErrorMsg
+Dim gErrorLine
+Dim gCurrentLine
+Dim gStepCount
+Dim gTimeoutSeconds
+Dim gCheckInterval
+Dim gSliceElapsed
+Dim gResumeTime
+Dim gDepth
+Dim gMaxDepth
+Dim gCurrentFilePath
+Dim gAllKeywords
+Dim gBuiltinNames
+
+' --- Preprocessing and expression caches (reset on every Run) ---
+Dim gCleanLines()
+Dim gLineRawFirst()
+Dim gLineKw()
+Dim gLineEqPos()
+Dim gLineAssignKind()
+Dim gLineAssignLhs()
+Dim gLineAssignIdx()
+Dim gLineAssignRhs()
+Dim gLineIsFuncCall()
+Dim gBlockEnd()
+Dim gIfStructs()
+Dim gWhileCond()
+Dim gForInfo()
+Dim gTokenCache
+
+' --- Expression compiler work buffers ---
+Dim gTokTypes()
+Dim gTokVals()
+Dim gTokCount
+Dim gTokPos
+Dim gBcOps()
+Dim gBcArgs()
+Dim gBcCount
+
+gDecSep          = Mid(CStr(1.5), 2, 1)
+gTimeoutSeconds  = 5
+gCheckInterval   = 1000
+gDepth           = 0
+gMaxDepth        = 200
+gCurrentFilePath = ""
+gAllKeywords     = Array("SET", "PRINT", "INPUT", "IF", "ELSEIF", "ELSE", "ENDIF", _
+                         "WHILE", "ENDWHILE", "FOR", "ENDFOR", "BREAK", "CONTINUE", _
+                         "FUNC", "ENDFUNC", "FUNCTION", "ENDFUNCTION", "RETURN", "CALL")
+gBuiltinNames    = Array("LEN", "UPPER", "LOWER", "ABS", "INT", "ROUND", "SQRT", _
+                         "RND", "RANDINT", "RANDOM", "STR", "NUM", "MAX", "MIN", "SUBSTR", _
+                         "PUSH", "APPEND", "POP", "REMOVE", "CONTAINS", "JOIN")
+
+' ==============================================================================
+'  IF BLOCK STRUCTURE CACHE
+' ==============================================================================
+Class IfStruct
+    Private mConds()
+    Private mStarts()
+    Private mEnds()
+    Private mCount
+    Private mEndIfIdx
+
+    Private Sub Class_Initialize()
+        mCount    = 0
+        mEndIfIdx = -1
+    End Sub
+
+    Public Property Get Count()
+        Count = mCount
+    End Property
+
+    Public Property Get EndIfIdx()
+        EndIfIdx = mEndIfIdx
+    End Property
+
+    Public Sub Init(ByVal firstCond, ByVal firstStart)
+        mCount    = 1
+        mEndIfIdx = -1
+        ReDim mConds(0)
+        ReDim mStarts(0)
+        ReDim mEnds(0)
+        mConds(0)  = firstCond
+        mStarts(0) = firstStart
+        mEnds(0)   = firstStart - 1
+    End Sub
+
+    Public Sub AddBranch(ByVal prevEnd, ByVal condExpr, ByVal newStart)
+        mEnds(mCount - 1) = prevEnd
+        ReDim Preserve mConds(mCount)
+        ReDim Preserve mStarts(mCount)
+        ReDim Preserve mEnds(mCount)
+        mConds(mCount)  = condExpr
+        mStarts(mCount) = newStart
+        mEnds(mCount)   = newStart - 1
+        mCount = mCount + 1
+    End Sub
+
+    Public Sub Finish(ByVal endIdx)
+        mEnds(mCount - 1) = endIdx - 1
+        mEndIfIdx = endIdx
+    End Sub
+
+    Public Function GetCond(ByVal idx)
+        GetCond = mConds(idx)
+    End Function
+
+    Public Function GetStart(ByVal idx)
+        GetStart = mStarts(idx)
+    End Function
+
+    Public Function GetEnd(ByVal idx)
+        GetEnd = mEnds(idx)
+    End Function
+End Class
+
+' ==============================================================================
+'  LIST CLASS AND HELPERS
+' ==============================================================================
+Class MiniList
+    Private mItems()
+    Private mCount
+
+    Private Sub Class_Initialize()
+        mCount = 0
+    End Sub
+
+    Public Property Get Count()
+        Count = mCount
+    End Property
+
+    Public Sub Push(ByVal val)
+        If mCount = 0 Then
+            ReDim mItems(0)
+        Else
+            ReDim Preserve mItems(mCount)
+        End If
+        mItems(mCount) = val
+        mCount = mCount + 1
+    End Sub
+
+    Public Function Pop()
+        If mCount = 0 Then
+            Pop = Empty
+            Exit Function
+        End If
+        Pop = mItems(mCount - 1)
+        mCount = mCount - 1
+        If mCount = 0 Then
+            Erase mItems
+        Else
+            ReDim Preserve mItems(mCount - 1)
+        End If
+    End Function
+
+    Public Function GetAt(ByVal idx)
+        GetAt = mItems(idx)
+    End Function
+
+    Public Sub SetAt(ByVal idx, ByVal val)
+        mItems(idx) = val
+    End Sub
+
+    Public Function RemoveAt(ByVal idx)
+        Dim i
+        RemoveAt = mItems(idx)
+        For i = idx To mCount - 2
+            mItems(i) = mItems(i + 1)
+        Next
+        mCount = mCount - 1
+        If mCount = 0 Then
+            Erase mItems
+        Else
+            ReDim Preserve mItems(mCount - 1)
+        End If
+    End Function
+End Class
+
+Function CreateList()
+    Dim obj, id
+    gNextListId = gNextListId + 1
+    id = gNextListId
+    Set obj = New MiniList
+    Set gLists(id) = obj
+    CreateList = Array(LIST_TAG, id)
+End Function
+
+Function IsListVal(ByVal v)
+    If IsArray(v) Then
+        On Error Resume Next
+        If UBound(v) = 1 Then
+            If v(0) = LIST_TAG Then
+                IsListVal = True
+                On Error GoTo 0
+                Exit Function
+            End If
+        End If
+        On Error GoTo 0
+    End If
+    IsListVal = False
+End Function
+
+Function GetListObj(ByVal v)
+    Set GetListObj = gLists(v(1))
+End Function
+
+Function ConcatLists(ByVal a, ByVal b)
+    Dim res, objA, objB, objRes, i
+    res = CreateList()
+    Set objA = GetListObj(a)
+    Set objB = GetListObj(b)
+    Set objRes = GetListObj(res)
+    For i = 0 To objA.Count - 1
+        Call objRes.Push(objA.GetAt(i))
+    Next
+    For i = 0 To objB.Count - 1
+        Call objRes.Push(objB.GetAt(i))
+    Next
+    ConcatLists = res
+End Function
+
+Function ListToString(ByVal v, ByVal visited)
+    Dim idKey, obj, i, parts()
+    idKey = "," & CStr(v(1)) & ","
+    If InStr(visited, idKey) > 0 Then
+        ListToString = "[...]"
+        Exit Function
+    End If
+    Set obj = GetListObj(v)
+    If obj.Count = 0 Then
+        ListToString = "[]"
+        Exit Function
+    End If
+    ReDim parts(obj.Count - 1)
+    For i = 0 To obj.Count - 1
+        parts(i) = ValueToRepr(obj.GetAt(i), visited & idKey)
+    Next
+    ListToString = "[" & Join(parts, ", ") & "]"
+End Function
+
+Function ListsEqual(ByVal a, ByVal b, ByVal depth)
+    Dim objA, objB, i
+    If a(1) = b(1) Then
+        ListsEqual = True
+        Exit Function
+    End If
+    If depth > 20 Then
+        ListsEqual = False
+        Exit Function
+    End If
+    Set objA = GetListObj(a)
+    Set objB = GetListObj(b)
+    If objA.Count <> objB.Count Then
+        ListsEqual = False
+        Exit Function
+    End If
+    For i = 0 To objA.Count - 1
+        If Not ValuesEqual(objA.GetAt(i), objB.GetAt(i), depth + 1) Then
+            ListsEqual = False
+            Exit Function
+        End If
+    Next
+    ListsEqual = True
+End Function
+
+Function GetIndexValue(ByVal target, ByVal idxVal)
+    Dim n, idx, obj, s
+    GetIndexValue = Empty
+
+    If Not IsNumericVar(idxVal) Then
+        Call RaiseError("Type error: a list/text index must be a Number, got: " & GetTypeName(idxVal) & ".")
+        Exit Function
+    End If
+    n = CDbl(idxVal)
+    If n <> Int(n) Then
+        Call RaiseError("Index must be a whole number: " & ValueToString(idxVal))
+        Exit Function
+    End If
+    idx = CLng(n)
+
+    If IsListVal(target) Then
+        Set obj = GetListObj(target)
+        If idx < 0 Or idx >= obj.Count Then
+            Call RaiseError("List index out of range: " & idx & " (length: " & obj.Count & ").")
+            Exit Function
+        End If
+        GetIndexValue = obj.GetAt(idx)
+    ElseIf VarType(target) = vbString Then
+        s = target
+        If idx < 0 Or idx >= Len(s) Then
+            Call RaiseError("Text index out of range: " & idx & " (length: " & Len(s) & ").")
+            Exit Function
+        End If
+        GetIndexValue = Mid(s, idx + 1, 1)
+    Else
+        Call RaiseError("Type error: only a List or Text can be indexed, got: " & GetTypeName(target) & ".")
+    End If
+End Function
+
+Sub SetIndexValue(ByVal target, ByVal idxVal, ByVal newVal)
+    Dim n, idx, obj
+    If Not IsListVal(target) Then
+        Call RaiseError("Type error: only a List supports index assignment, got: " & GetTypeName(target) & ".")
+        Exit Sub
+    End If
+    If Not IsNumericVar(idxVal) Then
+        Call RaiseError("Type error: a list index must be a Number, got: " & GetTypeName(idxVal) & ".")
+        Exit Sub
+    End If
+    n = CDbl(idxVal)
+    If n <> Int(n) Then
+        Call RaiseError("List index must be a whole number: " & ValueToString(idxVal))
+        Exit Sub
+    End If
+    idx = CLng(n)
+    Set obj = GetListObj(target)
+    If idx < 0 Or idx >= obj.Count Then
+        Call RaiseError("List index out of range: " & idx & " (length: " & obj.Count & ").")
+        Exit Sub
+    End If
+    Call obj.SetAt(idx, newVal)
+End Sub
+
+' ==============================================================================
+'  EDITOR UI EVENTS (WINDOW, LINE NUMBERS, F5, OPEN/SAVE)
+' ==============================================================================
+Sub Window_OnLoad()
+    Randomize
+    window.resizeTo 820, 660
+    Call UpdateLineNumbers()
+    Call ResizeLayout()
+End Sub
+
+Sub Window_OnResize()
+    Call ResizeLayout()
+End Sub
+
+Sub ResizeLayout()
+    Dim bodyH, topH, labelH, availH, codeH, outH
+    On Error Resume Next
+    bodyH = document.body.clientHeight
+    If bodyH <= 0 Then
+        On Error GoTo 0
+        Exit Sub
+    End If
+
+    topH   = document.getElementById("topBar").offsetHeight
+    labelH = document.getElementById("codeLabel").offsetHeight + document.getElementById("outLabel").offsetHeight
+    availH = bodyH - topH - labelH - 42
+
+    If availH < 100 Then availH = 100
+    codeH = Int(availH * 0.62)
+    outH  = availH - codeH
+
+    If codeH < 50 Then codeH = 50
+    If outH < 50 Then outH = 50
+
+    document.getElementById("codeBox").style.height   = codeH & "px"
+    document.getElementById("lineNums").style.height  = codeH & "px"
+    document.getElementById("outputBox").style.height = outH & "px"
+    On Error GoTo 0
+End Sub
+
+Sub Document_OnKeyDown()
+    Dim k
+    k = window.event.keyCode
+    If k = 116 Then ' F5
+        window.event.keyCode = 0
+        window.event.returnValue = False
+        Call RunCode()
+    ElseIf k = 83 And window.event.ctrlKey Then ' Ctrl+S
+        window.event.keyCode = 0
+        window.event.returnValue = False
+        Call SaveFile()
+    ElseIf k = 9 Then ' Tab -> 4 spaces
+        If Not (document.activeElement Is Nothing) Then
+            If document.activeElement.id = "codeBox" Then
+                window.event.returnValue = False
+                document.selection.createRange().text = "    "
+                Call UpdateLineNumbers()
+            End If
+        End If
+    End If
+End Sub
+
+Sub ScheduleLineUpdate()
+    window.setTimeout "UpdateLineNumbers", 15, "VBScript"
+End Sub
+
+Sub UpdateLineNumbers()
+    Dim txt, normTxt, linesArr, lineCount, i, nums()
+    txt = document.getElementById("codeBox").value
+    normTxt = Replace(txt, vbCrLf, vbLf)
+    normTxt = Replace(normTxt, vbCr, vbLf)
+    linesArr = Split(normTxt, vbLf)
+    lineCount = UBound(linesArr) + 1
+    If lineCount < 1 Then lineCount = 1
+
+    ReDim nums(lineCount + 1)
+    For i = 1 To lineCount
+        nums(i - 1) = CStr(i)
+    Next
+    nums(lineCount)     = ""
+    nums(lineCount + 1) = ""
+
+    document.getElementById("lineNums").value = Join(nums, vbCrLf)
+    Call SyncScroll()
+End Sub
+
+Sub SyncScroll()
+    document.getElementById("lineNums").scrollTop = document.getElementById("codeBox").scrollTop
+End Sub
+
+Sub OpenFile()
+    document.getElementById("filePicker").click
+End Sub
+
+Sub OnFilePicked()
+    Dim fp, fPath, fso, f, content, errDesc, fmt
+    Set fp = document.getElementById("filePicker")
+    fPath = fp.value
+    If fPath = "" Then Exit Sub
+
+    On Error Resume Next
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    If Not fso.FileExists(fPath) Then
+        On Error GoTo 0
+        Call ResetFilePicker()
+        Call PrintRawError("File not found: " & fPath)
+        Exit Sub
+    End If
+    fmt = 0
+    If IsUnicodeFile(fso, fPath) Then fmt = -1
+    Set f = fso.OpenTextFile(fPath, 1, False, fmt)
+    If Err.Number <> 0 Then
+        errDesc = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        Call ResetFilePicker()
+        Call PrintRawError("Could not open file: " & errDesc)
+        Exit Sub
+    End If
+    If Not f.AtEndOfStream Then
+        content = f.ReadAll
+    Else
+        content = ""
+    End If
+    f.Close
+    On Error GoTo 0
+
+    document.getElementById("codeBox").value = content
+    gCurrentFilePath = fPath
+    Call UpdateFileInfo("Opened: " & GetFileNameOnly(fPath))
+    Call UpdateLineNumbers()
+    Call ResetFilePicker()
+End Sub
+
+Function IsUnicodeFile(ByVal fso, ByVal fPath)
+    ' True if the file starts with a UTF-16 (little endian) byte order mark
+    Dim f, b1, b2
+    IsUnicodeFile = False
+    If fso.GetFile(fPath).Size < 2 Then Exit Function
+    Set f = fso.OpenTextFile(fPath, 1, False, 0)
+    b1 = Asc(f.Read(1))
+    b2 = Asc(f.Read(1))
+    f.Close
+    IsUnicodeFile = (b1 = 255 And b2 = 254)
+End Function
+
+Sub ResetFilePicker()
+    document.getElementById("filePickerWrap").innerHTML = "<input type=""file"" id=""filePicker"" onchange=""vbscript:OnFilePicked()"">"
+End Sub
+
+Sub SaveFile()
+    Dim fPath
+    If gCurrentFilePath <> "" Then
+        Call SaveToPath(gCurrentFilePath)
+    Else
+        fPath = InputBox("Enter the path to save to:", "Save File", GetDefaultSavePath())
+        If Trim(fPath) <> "" Then
+            Call SaveToPath(Trim(fPath))
+        End If
+    End If
+End Sub
+
+Sub SaveFileAs()
+    Dim defPath, fPath
+    If gCurrentFilePath <> "" Then
+        defPath = gCurrentFilePath
+    Else
+        defPath = GetDefaultSavePath()
+    End If
+    fPath = InputBox("Enter the path to save to:", "Save As", defPath)
+    If Trim(fPath) <> "" Then
+        Call SaveToPath(Trim(fPath))
+    End If
+End Sub
+
+Sub SaveToPath(ByVal fPath)
+    Dim fso, f, errDesc
+    On Error Resume Next
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set f = fso.CreateTextFile(fPath, True)
+    If Err.Number <> 0 Then
+        errDesc = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        Call PrintRawError("Could not save file: " & errDesc)
+        Exit Sub
+    End If
+    f.Write document.getElementById("codeBox").value
+    If Err.Number <> 0 Then
+        ' The system code page cannot store some characters: save as Unicode instead
+        Err.Clear
+        f.Close
+        Set f = fso.CreateTextFile(fPath, True, True)
+        f.Write document.getElementById("codeBox").value
+    End If
+    f.Close
+    If Err.Number <> 0 Then
+        errDesc = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        Call PrintRawError("Could not write file: " & errDesc)
+        Exit Sub
+    End If
+    On Error GoTo 0
+
+    gCurrentFilePath = fPath
+    Call UpdateFileInfo("Saved: " & GetFileNameOnly(fPath))
+End Sub
+
+Function GetDefaultSavePath()
+    Dim folder
+    folder = GetHtaFolder()
+    If folder <> "" Then
+        GetDefaultSavePath = folder & "\program.mini"
+    Else
+        GetDefaultSavePath = "program.mini"
+    End If
+End Function
+
+Function GetHtaFolder()
+    Dim p, fso
+    On Error Resume Next
+    p = Unescape(location.pathname)
+    If Left(p, 1) = "/" And Mid(p, 3, 1) = ":" Then p = Mid(p, 2)
+    p = Replace(p, "/", "\")
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    GetHtaFolder = fso.GetParentFolderName(p)
+    On Error GoTo 0
+End Function
+
+Function GetFileNameOnly(ByVal fPath)
+    Dim pos
+    pos = InStrRev(fPath, "\")
+    If pos > 0 Then
+        GetFileNameOnly = Mid(fPath, pos + 1)
+    Else
+        GetFileNameOnly = fPath
+    End If
+End Function
+
+Sub UpdateFileInfo(ByVal text)
+    document.getElementById("fileInfo").innerText = text
+    document.title = "MiniLang Editor Build 0.4 - " & text
+End Sub
+
+Sub ResetCaches()
+    gDepth    = 0
+    gTokCount = 0
+    gTokPos   = 0
+    gBcCount  = 0
+    Set gTokenCache = CreateObject("Scripting.Dictionary")
+    gTokenCache.CompareMode = 0
+    Erase gCleanLines
+    Erase gLineRawFirst
+    Erase gLineKw
+    Erase gLineEqPos
+    Erase gLineAssignKind
+    Erase gLineAssignLhs
+    Erase gLineAssignIdx
+    Erase gLineAssignRhs
+    Erase gLineIsFuncCall
+    Erase gBlockEnd
+    Erase gIfStructs
+    Erase gWhileCond
+    Erase gForInfo
+    Erase gTokTypes
+    Erase gTokVals
+    Erase gBcOps
+    Erase gBcArgs
+End Sub
+
+Sub RunCode()
+    Dim src
+    gOutputHtml   = ""
+    gHasOutput    = False
+    gHasError     = False
+    gErrorMsg     = ""
+    gErrorLine    = 0
+    gCurrentLine  = 0
+    gStepCount    = 0
+    gSliceElapsed = 0
+    gResumeTime   = Timer()
+    gNextListId   = 0
+    gDepth        = 0
+    Set gLists = CreateObject("Scripting.Dictionary")
+    Call ResetCaches()
+    document.getElementById("outputBox").innerHTML = ""
+
+    src = document.getElementById("codeBox").value
+    Call RunInterpreter(src)
+
+    If gHasError Then
+        Call ShowError()
+    ElseIf Not gHasOutput Then
+        Call AppendOutputHtml("(No output - program finished successfully.)", "out-info")
+    End If
+End Sub
+
+Function ElapsedSeconds(ByVal startTime)
+    Dim diff
+    diff = Timer() - startTime
+    If diff < 0 Then diff = diff + 86400
+    ElapsedSeconds = diff
+End Function
+
+Function CheckTimeout()
+    Dim totalElapsed, ans
+    CheckTimeout = True
+    gStepCount = gStepCount + 1
+    If gStepCount < gCheckInterval Then Exit Function
+    gStepCount = 0
+
+    totalElapsed = gSliceElapsed + ElapsedSeconds(gResumeTime)
+    If totalElapsed >= gTimeoutSeconds Then
+        ans = MsgBox("The program is still running. Continue?", vbYesNo + vbQuestion, "MiniLang")
+        If ans = vbYes Then
+            gSliceElapsed = 0
+            gResumeTime   = Timer()
+        Else
+            Call RaiseError("Program stopped by the user (time limit).")
+            CheckTimeout = False
+        End If
+    End If
+End Function
+
+Sub ClearOutput()
+    gOutputHtml = ""
+    gHasOutput  = False
+    document.getElementById("outputBox").innerHTML = ""
+End Sub
+
+Sub WriteOutput(ByVal text)
+    gHasOutput = True
+    Call AppendOutputHtml(text, "out-line")
+End Sub
+
+Sub PrintRawError(ByVal msg)
+    gHasOutput = True
+    Call AppendOutputHtml(msg, "out-err")
+End Sub
+
+Sub AppendOutputHtml(ByVal text, ByVal cssClass)
+    Dim box, safeText
+    safeText = HtmlEscape(text)
+    If safeText = "" Then safeText = " "
+    gOutputHtml = gOutputHtml & "<pre class=""" & cssClass & """>" & safeText & "</pre>"
+    Set box = document.getElementById("outputBox")
+    box.innerHTML = gOutputHtml
+    box.scrollTop = box.scrollHeight
+End Sub
+
+Function HtmlEscape(ByVal s)
+    s = Replace(s, "&", "&amp;")
+    s = Replace(s, "<", "&lt;")
+    s = Replace(s, ">", "&gt;")
+    s = Replace(s, """", "&quot;")
+    HtmlEscape = s
+End Function
+
+Sub RaiseError(ByVal msg)
+    If Not gHasError Then
+        gHasError  = True
+        gErrorMsg  = msg
+        gErrorLine = gCurrentLine
+    End If
+End Sub
+
+Sub ShowError()
+    Dim errText
+    If gErrorLine > 0 Then
+        errText = "Line " & gErrorLine & ": " & gErrorMsg
+    Else
+        errText = "Error: " & gErrorMsg
+    End If
+    gHasOutput = True
+    Call AppendOutputHtml(errText, "out-err")
+End Sub
+
+' ==============================================================================
+'  INTERPRETER CORE AND PREPROCESSING
+' ==============================================================================
+Sub RunInterpreter(ByVal sourceCode)
+    Dim normSrc, retVal, didRet, didBrk, didCont
+
+    Call ResetCaches()
+
+    normSrc = Replace(sourceCode, vbCrLf, vbLf)
+    normSrc = Replace(normSrc, vbCr, vbLf)
+    gLines = Split(normSrc, vbLf)
+
+    Set gFunctions = CreateObject("Scripting.Dictionary")
+    gFunctions.CompareMode = 1
+
+    gScopeTop = 0
+    ReDim gScopeStack(0)
+    Set gScopeStack(0) = CreateObject("Scripting.Dictionary")
+    gScopeStack(0).CompareMode = 1
+
+    Call PreprocessProgram()
+    If gHasError Then Exit Sub
+
+    Call PreprocessFunctions()
+    If gHasError Then Exit Sub
+
+    retVal  = Empty
+    didRet  = False
+    didBrk  = False
+    didCont = False
+    Call ExecuteBlock(0, UBound(gLines), retVal, didRet, didBrk, didCont)
+End Sub
+
+Sub CacheAssignmentMeta(ByVal idx, ByVal lhs, ByVal rhs)
+    Dim openB, targetExpr, idxExpr
+    If rhs = "" Then Exit Sub
+
+    If IsValidIdentifier(lhs) Then
+        gLineAssignKind(idx) = 1
+        gLineAssignLhs(idx)  = lhs
+        gLineAssignRhs(idx)  = rhs
+    ElseIf Right(lhs, 1) = "]" Then
+        openB = FindMatchingOpenBracketFromEnd(lhs)
+        If openB > 1 Then
+            targetExpr = Trim(Left(lhs, openB - 1))
+            idxExpr    = Trim(Mid(lhs, openB + 1, Len(lhs) - openB - 1))
+            If targetExpr <> "" And idxExpr <> "" Then
+                gLineAssignKind(idx) = 2
+                gLineAssignLhs(idx)  = targetExpr
+                gLineAssignIdx(idx)  = idxExpr
+                gLineAssignRhs(idx)  = rhs
+            End If
+        End If
+    End If
+End Sub
+
+Sub PreprocessProgram()
+    Dim maxLine, i, line, rawFirst, kw, eqPos, lhs, rhs, openIdx, ifObj
+    Dim forStack(), forTop
+    Dim whileStack(), whileTop
+    Dim funcStack(), funcTop
+    Dim ifStack(), ifTop
+
+    maxLine = UBound(gLines)
+    If maxLine < 0 Then Exit Sub
+
+    ReDim gCleanLines(maxLine)
+    ReDim gLineRawFirst(maxLine)
+    ReDim gLineKw(maxLine)
+    ReDim gLineEqPos(maxLine)
+    ReDim gLineAssignKind(maxLine)
+    ReDim gLineAssignLhs(maxLine)
+    ReDim gLineAssignIdx(maxLine)
+    ReDim gLineAssignRhs(maxLine)
+    ReDim gLineIsFuncCall(maxLine)
+    ReDim gBlockEnd(maxLine)
+    ReDim gIfStructs(maxLine)
+    ReDim gWhileCond(maxLine)
+    ReDim gForInfo(maxLine)
+
+    ReDim forStack(maxLine)
+    ReDim whileStack(maxLine)
+    ReDim funcStack(maxLine)
+    ReDim ifStack(maxLine)
+
+    forTop   = -1
+    whileTop = -1
+    funcTop  = -1
+    ifTop    = -1
+
+    For i = 0 To maxLine
+        line = StripComment(gLines(i))
+        gCleanLines(i)     = line
+        gBlockEnd(i)       = -1
+        gLineAssignKind(i) = 0
+        gLineIsFuncCall(i) = False
+        gForInfo(i)        = Empty
+
+        If line = "" Then
+            gLineRawFirst(i) = ""
+            gLineKw(i)       = ""
+            gLineEqPos(i)    = 0
+        Else
+            rawFirst = GetFirstTokenRaw(line)
+            kw       = UCase(rawFirst)
+            eqPos    = FindAssignEquals(line)
+
+            gLineRawFirst(i) = rawFirst
+            gLineKw(i)       = kw
+            gLineEqPos(i)    = eqPos
+
+            Select Case kw
+                Case "FUNC", "FUNCTION"
+                    funcTop = funcTop + 1
+                    funcStack(funcTop) = i
+
+                Case "ENDFUNC", "ENDFUNCTION"
+                    If funcTop >= 0 Then
+                        openIdx = funcStack(funcTop)
+                        funcTop = funcTop - 1
+                        gBlockEnd(openIdx) = i
+                    End If
+
+                Case "FOR"
+                    forTop = forTop + 1
+                    forStack(forTop) = i
+
+                Case "ENDFOR"
+                    If forTop >= 0 Then
+                        openIdx = forStack(forTop)
+                        forTop = forTop - 1
+                        gBlockEnd(openIdx) = i
+                    End If
+
+                Case "WHILE"
+                    whileTop = whileTop + 1
+                    whileStack(whileTop) = i
+                    gWhileCond(i) = StripTrailingKeyword(Trim(Mid(line, 6)), "DO")
+
+                Case "ENDWHILE"
+                    If whileTop >= 0 Then
+                        openIdx = whileStack(whileTop)
+                        whileTop = whileTop - 1
+                        gBlockEnd(openIdx) = i
+                    End If
+
+                Case "IF"
+                    Set ifObj = New IfStruct
+                    Call ifObj.Init(StripTrailingKeyword(Trim(Mid(line, 3)), "THEN"), i + 1)
+                    Set gIfStructs(i) = ifObj
+                    ifTop = ifTop + 1
+                    ifStack(ifTop) = i
+
+                Case "ELSEIF"
+                    If ifTop >= 0 Then
+                        openIdx = ifStack(ifTop)
+                        Call gIfStructs(openIdx).AddBranch(i - 1, StripTrailingKeyword(Trim(Mid(line, 7)), "THEN"), i + 1)
+                    End If
+
+                Case "ELSE"
+                    If ifTop >= 0 Then
+                        openIdx = ifStack(ifTop)
+                        Call gIfStructs(openIdx).AddBranch(i - 1, "__ELSE__", i + 1)
+                    End If
+
+                Case "ENDIF"
+                    If ifTop >= 0 Then
+                        openIdx = ifStack(ifTop)
+                        ifTop = ifTop - 1
+                        Call gIfStructs(openIdx).Finish(i)
+                        gBlockEnd(openIdx) = i
+                    End If
+
+                Case "SET"
+                    If eqPos > 4 Then
+                        lhs = Trim(Mid(Left(line, eqPos - 1), 4))
+                        rhs = Trim(Mid(line, eqPos + 1))
+                        Call CacheAssignmentMeta(i, lhs, rhs)
+                    End If
+
+                Case "PRINT", "INPUT", "BREAK", "CONTINUE", "RETURN", "CALL"
+                    ' No extra preprocessing needed
+
+                Case Else
+                    If eqPos > 0 Then
+                        lhs = Trim(Left(line, eqPos - 1))
+                        rhs = Trim(Mid(line, eqPos + 1))
+                        Call CacheAssignmentMeta(i, lhs, rhs)
+                    End If
+                    If gLineAssignKind(i) = 0 Then
+                        gLineIsFuncCall(i) = IsStandaloneFuncCall(line)
+                    End If
+            End Select
+        End If
+    Next
+End Sub
+
+Sub PreprocessFunctions()
+    Dim i, line, kw, header, pOpen, pClose, fName, paramText
+    Dim rawParams, paramsArr(), paramCount, j, endIdx, expectedClose
+
+    i = 0
+    Do While i <= UBound(gLines)
+        gCurrentLine = i + 1
+        line = gCleanLines(i)
+        If line <> "" Then
+            kw = gLineKw(i)
+            If kw = "FUNC" Or kw = "FUNCTION" Then
+                header = Trim(Mid(line, Len(kw) + 1))
+                pOpen  = InStr(header, "(")
+                pClose = InStrRev(header, ")")
+                If pOpen <= 1 Or pClose < pOpen Then
+                    Call RaiseError("Invalid " & kw & " definition. Example: FUNCTION add(a, b)")
+                    Exit Sub
+                End If
+
+                fName = Trim(Left(header, pOpen - 1))
+                If Not IsValidIdentifier(fName) Then
+                    Call RaiseError("Invalid function name: " & fName)
+                    Exit Sub
+                End If
+
+                paramText = Trim(Mid(header, pOpen + 1, pClose - pOpen - 1))
+                paramCount = 0
+                ReDim paramsArr(0)
+                If paramText <> "" Then
+                    rawParams = Split(paramText, ",")
+                    ReDim paramsArr(UBound(rawParams))
+                    For j = 0 To UBound(rawParams)
+                        paramsArr(j) = Trim(rawParams(j))
+                        If Not IsValidIdentifier(paramsArr(j)) Then
+                            Call RaiseError("Invalid parameter name: " & paramsArr(j))
+                            Exit Sub
+                        End If
+                        paramCount = paramCount + 1
+                    Next
+                End If
+
+                endIdx = gBlockEnd(i)
+                If endIdx = -1 Then
+                    If Not CheckClosingTypo(i + 1, UBound(gLines), Array("ENDFUNCTION", "ENDFUNC")) Then
+                        If kw = "FUNCTION" Then expectedClose = "ENDFUNCTION" Else expectedClose = "ENDFUNC"
+                        gCurrentLine = i + 1
+                        Call RaiseError("'" & fName & "' has no matching " & expectedClose & ".")
+                    End If
+                    Exit Sub
+                End If
+
+                gFunctions(LCase(fName)) = Array(i + 1, endIdx - 1, paramsArr, paramCount)
+                i = endIdx
+            End If
+        End If
+        i = i + 1
+    Loop
+End Sub
+
+Sub ExecuteBlock(ByVal startIdx, ByVal endIdx, ByRef retVal, ByRef didReturn, ByRef didBreak, ByRef didContinue)
+    Dim pc, line, kw, rawFirst, val, expr, endIdxBlock
+    Dim condExpr, loopBreak, loopContinue
+    Dim fVar, fStartExpr, fEndExpr, fStepExpr, fCur, fEnd, fStep, forMeta
+    Dim ifObj, endIfIdx, bIdx, bCount, bCond, bStart, bEnd, matched, sugg
+    Dim targetVal, idxVal
+
+    If gDepth >= gMaxDepth Then
+        Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+        Exit Sub
+    End If
+    gDepth = gDepth + 1
+
+    pc = startIdx
+    Do While pc <= endIdx
+        If gHasError Or didReturn Or didBreak Or didContinue Then Exit Do
+
+        gCurrentLine = pc + 1
+        If Not CheckTimeout() Then Exit Do
+
+        line = gCleanLines(pc)
+
+        If line = "" Then
+            pc = pc + 1
+        Else
+            rawFirst = gLineRawFirst(pc)
+            kw       = gLineKw(pc)
+
+            Select Case kw
+                Case "FUNC", "FUNCTION"
+                    endIdxBlock = gBlockEnd(pc)
+                    If endIdxBlock = -1 Or endIdxBlock > endIdx Then
+                        If Not CheckClosingTypo(pc + 1, endIdx, Array("ENDFUNCTION", "ENDFUNC")) Then
+                            gCurrentLine = pc + 1
+                            Call RaiseError("Function block is not closed (missing ENDFUNCTION/ENDFUNC).")
+                        End If
+                        Exit Do
+                    End If
+                    pc = endIdxBlock + 1
+
+                Case "SET"
+                    If gLineAssignKind(pc) = 1 Then
+                        val = EvalExpr(gLineAssignRhs(pc))
+                        If gHasError Then Exit Do
+                        Call SetVar(gLineAssignLhs(pc), val)
+                    ElseIf gLineAssignKind(pc) = 2 Then
+                        targetVal = EvalExpr(gLineAssignLhs(pc))
+                        If gHasError Then Exit Do
+                        idxVal = EvalExpr(gLineAssignIdx(pc))
+                        If gHasError Then Exit Do
+                        val = EvalExpr(gLineAssignRhs(pc))
+                        If gHasError Then Exit Do
+                        Call SetIndexValue(targetVal, idxVal, val)
+                        If gHasError Then Exit Do
+                    Else
+                        If Not TryAssignmentWithEq(line, gLineEqPos(pc), True) Then
+                            If Not gHasError Then Call RaiseError("Invalid SET statement: " & line)
+                            Exit Do
+                        End If
+                    End If
+                    pc = pc + 1
+
+                Case "PRINT"
+                    expr = Trim(Mid(line, 6))
+                    If expr = "" Then
+                        Call WriteOutput("")
+                    Else
+                        val = EvalExpr(expr)
+                        If gHasError Then Exit Do
+                        Call WriteOutput(ValueToString(val))
+                    End If
+                    pc = pc + 1
+
+                Case "INPUT"
+                    Call ExecuteInput(Trim(Mid(line, 6)))
+                    If gHasError Then Exit Do
+                    pc = pc + 1
+
+                Case "IF"
+                    endIfIdx = gBlockEnd(pc)
+                    If endIfIdx = -1 Or endIfIdx > endIdx Then
+                        If Not CheckClosingTypo(pc + 1, endIdx, Array("ENDIF")) Then
+                            gCurrentLine = pc + 1
+                            Call RaiseError("IF has no matching ENDIF.")
+                        End If
+                        Exit Do
+                    End If
+
+                    Set ifObj = gIfStructs(pc)
+                    bCount    = ifObj.Count
+                    matched   = False
+                    For bIdx = 0 To bCount - 1
+                        bCond = ifObj.GetCond(bIdx)
+                        If bCond = "__ELSE__" Then
+                            matched = True
+                        Else
+                            val = EvalExpr(bCond)
+                            If gHasError Then Exit For
+                            If IsTruthy(val) Then matched = True
+                        End If
+
+                        If matched Then
+                            bStart = ifObj.GetStart(bIdx)
+                            bEnd   = ifObj.GetEnd(bIdx)
+                            If bStart <= bEnd Then
+                                Call ExecuteBlock(bStart, bEnd, retVal, didReturn, didBreak, didContinue)
+                            End If
+                            Exit For
+                        End If
+                    Next
+                    pc = endIfIdx + 1
+
+                Case "WHILE"
+                    endIdxBlock = gBlockEnd(pc)
+                    If endIdxBlock = -1 Or endIdxBlock > endIdx Then
+                        If Not CheckClosingTypo(pc + 1, endIdx, Array("ENDWHILE")) Then
+                            gCurrentLine = pc + 1
+                            Call RaiseError("WHILE has no matching ENDWHILE.")
+                        End If
+                        Exit Do
+                    End If
+
+                    condExpr = gWhileCond(pc)
+                    Do
+                        If gHasError Or didReturn Then Exit Do
+                        gCurrentLine = pc + 1
+                        If Not CheckTimeout() Then Exit Do
+
+                        val = EvalExpr(condExpr)
+                        If gHasError Then Exit Do
+                        If Not IsTruthy(val) Then Exit Do
+
+                        loopBreak = False
+                        loopContinue = False
+                        If pc + 1 <= endIdxBlock - 1 Then
+                            Call ExecuteBlock(pc + 1, endIdxBlock - 1, retVal, didReturn, loopBreak, loopContinue)
+                        End If
+                        If loopBreak Or didReturn Or gHasError Then Exit Do
+                    Loop
+                    pc = endIdxBlock + 1
+
+                Case "FOR"
+                    endIdxBlock = gBlockEnd(pc)
+                    If endIdxBlock = -1 Or endIdxBlock > endIdx Then
+                        If Not CheckClosingTypo(pc + 1, endIdx, Array("ENDFOR")) Then
+                            gCurrentLine = pc + 1
+                            Call RaiseError("FOR has no matching ENDFOR.")
+                        End If
+                        Exit Do
+                    End If
+
+                    If IsEmpty(gForInfo(pc)) Then
+                        Call ParseForHeader(Trim(Mid(line, 4)), fVar, fStartExpr, fEndExpr, fStepExpr)
+                        If gHasError Then Exit Do
+                        gForInfo(pc) = Array(fVar, fStartExpr, fEndExpr, fStepExpr)
+                    Else
+                        forMeta    = gForInfo(pc)
+                        fVar       = forMeta(0)
+                        fStartExpr = forMeta(1)
+                        fEndExpr   = forMeta(2)
+                        fStepExpr  = forMeta(3)
+                    End If
+
+                    fCur  = RequireNumber(EvalExpr(fStartExpr), "FOR start value")
+                    If gHasError Then Exit Do
+                    fEnd  = RequireNumber(EvalExpr(fEndExpr), "FOR end value")
+                    If gHasError Then Exit Do
+                    fStep = RequireNumber(EvalExpr(fStepExpr), "FOR STEP value")
+                    If gHasError Then Exit Do
+
+                    If fStep = 0 Then
+                        Call RaiseError("FOR cannot use STEP 0.")
+                        Exit Do
+                    End If
+
+                    Call SetVar(fVar, fCur)
+                    Do
+                        If gHasError Or didReturn Then Exit Do
+                        If fStep > 0 Then
+                            If fCur > fEnd Then Exit Do
+                        Else
+                            If fCur < fEnd Then Exit Do
+                        End If
+
+                        gCurrentLine = pc + 1
+                        If Not CheckTimeout() Then Exit Do
+
+                        loopBreak = False
+                        loopContinue = False
+                        If pc + 1 <= endIdxBlock - 1 Then
+                            Call ExecuteBlock(pc + 1, endIdxBlock - 1, retVal, didReturn, loopBreak, loopContinue)
+                        End If
+                        If loopBreak Or didReturn Or gHasError Then Exit Do
+
+                        fCur = CleanFloat(fCur + fStep)
+                        Call SetVar(fVar, fCur)
+                    Loop
+                    pc = endIdxBlock + 1
+
+                Case "BREAK"
+                    didBreak = True
+                    Exit Do
+
+                Case "CONTINUE"
+                    didContinue = True
+                    Exit Do
+
+                Case "RETURN"
+                    expr = Trim(Mid(line, 7))
+                    If expr <> "" Then
+                        retVal = EvalExpr(expr)
+                        If gHasError Then Exit Do
+                    Else
+                        retVal = Empty
+                    End If
+                    didReturn = True
+                    Exit Do
+
+                Case "CALL"
+                    expr = Trim(Mid(line, 5))
+                    Call EvalExpr(expr)
+                    If gHasError Then Exit Do
+                    pc = pc + 1
+
+                Case "ELSE", "ELSEIF", "ENDIF", "ENDWHILE", "ENDFOR", "ENDFUNC", "ENDFUNCTION"
+                    Call RaiseError("Unexpected block keyword: """ & kw & """.")
+                    Exit Do
+
+                Case Else
+                    If gLineAssignKind(pc) = 1 Then
+                        val = EvalExpr(gLineAssignRhs(pc))
+                        If gHasError Then Exit Do
+                        Call SetVar(gLineAssignLhs(pc), val)
+                    ElseIf gLineAssignKind(pc) = 2 Then
+                        targetVal = EvalExpr(gLineAssignLhs(pc))
+                        If gHasError Then Exit Do
+                        idxVal = EvalExpr(gLineAssignIdx(pc))
+                        If gHasError Then Exit Do
+                        val = EvalExpr(gLineAssignRhs(pc))
+                        If gHasError Then Exit Do
+                        Call SetIndexValue(targetVal, idxVal, val)
+                        If gHasError Then Exit Do
+                    ElseIf gLineEqPos(pc) > 0 Then
+                        If Not TryAssignmentWithEq(line, gLineEqPos(pc), False) Then
+                            If gHasError Then Exit Do
+                            If gLineIsFuncCall(pc) Then
+                                Call EvalExpr(line)
+                                If gHasError Then Exit Do
+                            Else
+                                sugg = SuggestKeyword(kw)
+                                If sugg <> "" Then
+                                    Call RaiseError("""" & rawFirst & """ is unknown, did you mean """ & sugg & """?")
+                                ElseIf rawFirst <> "" Then
+                                    Call RaiseError("""" & rawFirst & """ is an unknown command.")
+                                Else
+                                    Call RaiseError("Invalid line: " & line)
+                                End If
+                                Exit Do
+                            End If
+                        End If
+                    ElseIf gLineIsFuncCall(pc) Then
+                        Call EvalExpr(line)
+                        If gHasError Then Exit Do
+                    Else
+                        sugg = SuggestKeyword(kw)
+                        If sugg <> "" Then
+                            Call RaiseError("""" & rawFirst & """ is unknown, did you mean """ & sugg & """?")
+                        ElseIf rawFirst <> "" Then
+                            Call RaiseError("""" & rawFirst & """ is an unknown command.")
+                        Else
+                            Call RaiseError("Invalid line: " & line)
+                        End If
+                        Exit Do
+                    End If
+                    pc = pc + 1
+            End Select
+        End If
+    Loop
+
+    gDepth = gDepth - 1
+End Sub
+
+' ==============================================================================
+'  TYPO SUGGESTIONS (LEVENSHTEIN)
+' ==============================================================================
+Function LevenshteinDistance(ByVal s1, ByVal s2)
+    Dim m, n, d(), i, j, cost, delC, insC, subC, best
+    s1 = UCase(s1)
+    s2 = UCase(s2)
+    m = Len(s1)
+    n = Len(s2)
+
+    If m = 0 Then
+        LevenshteinDistance = n
+        Exit Function
+    End If
+    If n = 0 Then
+        LevenshteinDistance = m
+        Exit Function
+    End If
+
+    ReDim d(m, n)
+    For i = 0 To m
+        d(i, 0) = i
+    Next
+    For j = 0 To n
+        d(0, j) = j
+    Next
+
+    For i = 1 To m
+        For j = 1 To n
+            If Mid(s1, i, 1) = Mid(s2, j, 1) Then
+                cost = 0
+            Else
+                cost = 1
+            End If
+            delC = d(i - 1, j) + 1
+            insC = d(i, j - 1) + 1
+            subC = d(i - 1, j - 1) + cost
+
+            best = delC
+            If insC < best Then best = insC
+            If subC < best Then best = subC
+            d(i, j) = best
+        Next
+    Next
+
+    LevenshteinDistance = d(m, n)
+End Function
+
+Function SuggestKeyword(ByVal word)
+    Dim uWord, i, cand, dist, bestWord, bestDist, maxDist
+    uWord = UCase(Trim(word))
+    SuggestKeyword = ""
+    If uWord = "" Then Exit Function
+
+    ' Common keywords from other languages
+    Select Case uWord
+        Case "ELIF"   : SuggestKeyword = "ELSEIF"      : Exit Function
+        Case "DEF"    : SuggestKeyword = "FUNCTION"    : Exit Function
+        Case "ECHO"   : SuggestKeyword = "PRINT"       : Exit Function
+        Case "PUTS"   : SuggestKeyword = "PRINT"       : Exit Function
+        Case "LET"    : SuggestKeyword = "SET"         : Exit Function
+        Case "VAR"    : SuggestKeyword = "SET"         : Exit Function
+        Case "NEXT"   : SuggestKeyword = "ENDFOR"      : Exit Function
+        Case "WEND"   : SuggestKeyword = "ENDWHILE"    : Exit Function
+        Case "FI"     : SuggestKeyword = "ENDIF"       : Exit Function
+    End Select
+
+    If Len(uWord) <= 3 Then
+        maxDist = 1
+    ElseIf Len(uWord) <= 6 Then
+        maxDist = 2
+    Else
+        maxDist = 3
+    End If
+
+    bestWord = ""
+    bestDist = 999
+
+    For i = 0 To UBound(gAllKeywords)
+        cand = gAllKeywords(i)
+        dist = LevenshteinDistance(uWord, cand)
+        If dist < bestDist And dist <= maxDist Then
+            bestDist = dist
+            bestWord = cand
+        End If
+    Next
+
+    SuggestKeyword = bestWord
+End Function
+
+Function SuggestFunctionName(ByVal word)
+    Dim uWord, i, cand, dist, bestWord, bestDist, maxDist, k
+    uWord = UCase(Trim(word))
+    SuggestFunctionName = ""
+    If uWord = "" Then Exit Function
+
+    If Len(uWord) <= 3 Then
+        maxDist = 1
+    Else
+        maxDist = 2
+    End If
+
+    bestWord = ""
+    bestDist = 999
+
+    For i = 0 To UBound(gBuiltinNames)
+        cand = gBuiltinNames(i)
+        dist = LevenshteinDistance(uWord, cand)
+        If dist < bestDist And dist <= maxDist Then
+            bestDist = dist
+            bestWord = cand
+        End If
+    Next
+
+    For Each k In gFunctions.Keys
+        cand = UCase(k)
+        dist = LevenshteinDistance(uWord, cand)
+        If dist < bestDist And dist <= maxDist Then
+            bestDist = dist
+            bestWord = k
+        End If
+    Next
+
+    SuggestFunctionName = bestWord
+End Function
+
+Function IsKnownKeyword(ByVal kw)
+    Dim i, uKw
+    uKw = UCase(kw)
+    For i = 0 To UBound(gAllKeywords)
+        If gAllKeywords(i) = uKw Then
+            IsKnownKeyword = True
+            Exit Function
+        End If
+    Next
+    IsKnownKeyword = False
+End Function
+
+Function CheckClosingTypo(ByVal fromIdx, ByVal toIdx, ByVal expectedArr)
+    Dim i, line, rawTok, uTok, j, dist, bestMatch, bestDist, maxDist
+    CheckClosingTypo = False
+
+    For i = fromIdx To toIdx
+        line = gCleanLines(i)
+        If line <> "" Then
+            If gLineEqPos(i) = 0 And (Not gLineIsFuncCall(i)) Then
+                rawTok = gLineRawFirst(i)
+                uTok   = gLineKw(i)
+                If rawTok <> "" And (Not IsKnownKeyword(uTok)) Then
+                    bestMatch = ""
+                    bestDist = 999
+                    For j = 0 To UBound(expectedArr)
+                        If Len(expectedArr(j)) <= 5 Then maxDist = 2 Else maxDist = 3
+                        dist = LevenshteinDistance(uTok, expectedArr(j))
+                        If dist <= maxDist And dist < bestDist Then
+                            bestDist = dist
+                            bestMatch = expectedArr(j)
+                        End If
+                    Next
+                    If bestMatch <> "" Then
+                        gCurrentLine = i + 1
+                        Call RaiseError("""" & rawTok & """ is unknown, did you mean """ & bestMatch & """?")
+                        CheckClosingTypo = True
+                        Exit Function
+                    End If
+                End If
+            End If
+        End If
+    Next
+End Function
+
+Function IsStandaloneFuncCall(ByVal line)
+    Dim i, n, ch, namePart, rest
+    IsStandaloneFuncCall = False
+    line = Trim(line)
+    n = Len(line)
+    If n < 3 Then Exit Function
+
+    i = 1
+    Do While i <= n
+        ch = Mid(line, i, 1)
+        If IsIdentChar(ch) Then
+            i = i + 1
+        Else
+            Exit Do
+        End If
+    Loop
+    namePart = Left(line, i - 1)
+    If Not IsValidIdentifier(namePart) Then Exit Function
+
+    rest = Trim(Mid(line, i))
+    If Left(rest, 1) = "(" And Right(rest, 1) = ")" Then
+        IsStandaloneFuncCall = True
+    End If
+End Function
+
+' ==============================================================================
+'  STATEMENT AND BLOCK HELPERS
+' ==============================================================================
+Function TryAssignmentWithEq(ByVal text, ByVal eqPos, ByVal isSet)
+    Dim lhs, rhs, val, openB, targetExpr, idxExpr, targetVal, idxVal
+
+    TryAssignmentWithEq = False
+    If eqPos = 0 Then Exit Function
+
+    If isSet Then
+        If eqPos <= 4 Then Exit Function
+        lhs = Trim(Mid(Left(text, eqPos - 1), 4))
+    Else
+        lhs = Trim(Left(text, eqPos - 1))
+    End If
+    rhs = Trim(Mid(text, eqPos + 1))
+
+    If IsValidIdentifier(lhs) Then
+        If rhs = "" Then
+            Call RaiseError("The right side of an assignment cannot be empty.")
+            Exit Function
+        End If
+        val = EvalExpr(rhs)
+        If gHasError Then Exit Function
+        Call SetVar(lhs, val)
+        TryAssignmentWithEq = True
+        Exit Function
+    End If
+
+    ' List element assignment: list[i] = value or matrix[0][1] = value
+    If Right(lhs, 1) = "]" Then
+        openB = FindMatchingOpenBracketFromEnd(lhs)
+        If openB > 1 Then
+            targetExpr = Trim(Left(lhs, openB - 1))
+            idxExpr    = Trim(Mid(lhs, openB + 1, Len(lhs) - openB - 1))
+            If targetExpr <> "" And idxExpr <> "" Then
+                If rhs = "" Then
+                    Call RaiseError("The right side of an assignment cannot be empty.")
+                    Exit Function
+                End If
+                targetVal = EvalExpr(targetExpr)
+                If gHasError Then Exit Function
+                idxVal = EvalExpr(idxExpr)
+                If gHasError Then Exit Function
+                val = EvalExpr(rhs)
+                If gHasError Then Exit Function
+                Call SetIndexValue(targetVal, idxVal, val)
+                TryAssignmentWithEq = True
+                Exit Function
+            End If
+        End If
+    End If
+End Function
+
+Function FindMatchingOpenBracketFromEnd(ByVal s)
+    Dim i, ch, depth, inQuote
+    depth = 0
+    inQuote = False
+    For i = Len(s) To 1 Step -1
+        ch = Mid(s, i, 1)
+        If ch = """" Then
+            inQuote = Not inQuote
+        ElseIf Not inQuote Then
+            If ch = "]" Then
+                depth = depth + 1
+            ElseIf ch = "[" Then
+                depth = depth - 1
+                If depth = 0 Then
+                    FindMatchingOpenBracketFromEnd = i
+                    Exit Function
+                End If
+            End If
+        End If
+    Next
+    FindMatchingOpenBracketFromEnd = 0
+End Function
+
+Sub ExecuteInput(ByVal rest)
+    Dim sp, varName, promptExpr, promptStr, rawVal
+
+    If rest = "" Then
+        Call RaiseError("INPUT needs a variable name.")
+        Exit Sub
+    End If
+
+    sp = InStr(rest, " ")
+    If sp = 0 Then
+        varName = rest
+        promptStr = "Enter a value for " & varName & ":"
+    Else
+        varName = Trim(Left(rest, sp - 1))
+        promptExpr = Trim(Mid(rest, sp + 1))
+        promptStr = ValueToString(EvalExpr(promptExpr))
+        If gHasError Then Exit Sub
+    End If
+
+    If Not IsValidIdentifier(varName) Then
+        Call RaiseError("Invalid variable name: " & varName)
+        Exit Sub
+    End If
+
+    gSliceElapsed = gSliceElapsed + ElapsedSeconds(gResumeTime)
+    rawVal = InputBox(promptStr, "MiniLang Input")
+    gResumeTime = Timer()
+    If IsNumericStrict(rawVal) Then
+        Call SetVar(varName, ToNumber(rawVal))
+    Else
+        Call SetVar(varName, rawVal)
+    End If
+End Sub
+
+Sub ParseForHeader(ByVal text, ByRef varName, ByRef startExpr, ByRef endExpr, ByRef stepExpr)
+    Dim eqPos, afterEq, toPos, afterTo, stepPos
+
+    eqPos = FindAssignEquals(text)
+    If eqPos = 0 Then
+        Call RaiseError("FOR is missing '='. Example: FOR i = 1 TO 10")
+        Exit Sub
+    End If
+
+    varName = Trim(Left(text, eqPos - 1))
+    If Not IsValidIdentifier(varName) Then
+        Call RaiseError("Invalid FOR counter variable: " & varName)
+        Exit Sub
+    End If
+
+    afterEq = Trim(Mid(text, eqPos + 1))
+    toPos = FindKeywordOutside(afterEq, "TO")
+    If toPos = 0 Then
+        Call RaiseError("FOR is missing the 'TO' keyword.")
+        Exit Sub
+    End If
+
+    startExpr = Trim(Left(afterEq, toPos - 1))
+    afterTo = Trim(Mid(afterEq, toPos + 2))
+    stepPos = FindKeywordOutside(afterTo, "STEP")
+
+    If stepPos > 0 Then
+        endExpr = Trim(Left(afterTo, stepPos - 1))
+        stepExpr = Trim(Mid(afterTo, stepPos + 4))
+    Else
+        endExpr = afterTo
+        stepExpr = "1"
+    End If
+End Sub
+
+' ==============================================================================
+'  VARIABLE SCOPE AND BUILT-IN FUNCTIONS
+' ==============================================================================
+Function GetVar(ByVal name)
+    If gScopeStack(gScopeTop).Exists(name) Then
+        GetVar = gScopeStack(gScopeTop)(name)
+        Exit Function
+    End If
+    If gScopeTop > 0 Then
+        If gScopeStack(0).Exists(name) Then
+            GetVar = gScopeStack(0)(name)
+            Exit Function
+        End If
+    End If
+    Call RaiseError("Undefined variable: " & name)
+    GetVar = Empty
+End Function
+
+Sub SetVar(ByVal name, ByVal val)
+    gScopeStack(gScopeTop)(name) = val
+End Sub
+
+Function TryCallBuiltin(ByVal uName, ByRef args, ByVal argCount, ByRef handled)
+    Dim i, n1, n2, s1, obj, tmp, found, parts(), sep
+
+    TryCallBuiltin = Empty
+    handled = True
+
+    Select Case uName
+        Case "LEN"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            If IsListVal(args(0)) Then
+                Set obj = GetListObj(args(0))
+                TryCallBuiltin = CDbl(obj.Count)
+            ElseIf VarType(args(0)) = vbString Then
+                TryCallBuiltin = CDbl(Len(args(0)))
+            Else
+                Call RaiseError("Type error: LEN() accepts only Text or a List, got: " & GetTypeName(args(0)) & ".")
+            End If
+
+        Case "PUSH", "APPEND"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            If Not IsListVal(args(0)) Then
+                Call RaiseError("Type error: " & uName & "() expects a List as its first argument, got: " & GetTypeName(args(0)) & ".")
+                Exit Function
+            End If
+            Set obj = GetListObj(args(0))
+            Call obj.Push(args(1))
+            TryCallBuiltin = CDbl(obj.Count)
+
+        Case "POP"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            If Not IsListVal(args(0)) Then
+                Call RaiseError("Type error: POP() expects a List, got: " & GetTypeName(args(0)) & ".")
+                Exit Function
+            End If
+            Set obj = GetListObj(args(0))
+            If obj.Count = 0 Then
+                Call RaiseError("Cannot POP from an empty list.")
+                Exit Function
+            End If
+            TryCallBuiltin = obj.Pop()
+
+        Case "REMOVE"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            If Not IsListVal(args(0)) Then
+                Call RaiseError("Type error: REMOVE() expects a List as its first argument.")
+                Exit Function
+            End If
+            n1 = RequireNumber(args(1), "REMOVE index")
+            If gHasError Then Exit Function
+            If n1 <> Int(n1) Then
+                Call RaiseError("REMOVE() index must be a whole number.")
+                Exit Function
+            End If
+            Set obj = GetListObj(args(0))
+            If CLng(n1) < 0 Or CLng(n1) >= obj.Count Then
+                Call RaiseError("REMOVE() index out of range: " & CLng(n1) & " (length: " & obj.Count & ").")
+                Exit Function
+            End If
+            TryCallBuiltin = obj.RemoveAt(CLng(n1))
+
+        Case "CONTAINS"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            If Not IsListVal(args(0)) Then
+                Call RaiseError("Type error: CONTAINS() expects a List as its first argument.")
+                Exit Function
+            End If
+            Set obj = GetListObj(args(0))
+            found = False
+            For i = 0 To obj.Count - 1
+                If ValuesEqual(obj.GetAt(i), args(1), 0) Then
+                    found = True
+                    Exit For
+                End If
+            Next
+            TryCallBuiltin = found
+
+        Case "JOIN"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            If Not IsListVal(args(0)) Then
+                Call RaiseError("Type error: JOIN() expects a List as its first argument.")
+                Exit Function
+            End If
+            If VarType(args(1)) <> vbString Then
+                Call RaiseError("Type error: JOIN() expects Text as the separator.")
+                Exit Function
+            End If
+            sep = args(1)
+            Set obj = GetListObj(args(0))
+            If obj.Count = 0 Then
+                TryCallBuiltin = ""
+            Else
+                ReDim parts(obj.Count - 1)
+                For i = 0 To obj.Count - 1
+                    parts(i) = ValueToString(obj.GetAt(i))
+                Next
+                TryCallBuiltin = Join(parts, sep)
+            End If
+
+        Case "RANDOM"
+            If argCount = 0 Then
+                TryCallBuiltin = CDbl(Rnd())
+            ElseIf argCount = 1 Then
+                n1 = Int(RequireNumber(args(0), "RANDOM"))
+                If gHasError Then Exit Function
+                If n1 < 1 Then
+                    Call RaiseError("RANDOM(n) needs n to be at least 1.")
+                    Exit Function
+                End If
+                TryCallBuiltin = CDbl(Int(n1 * Rnd()) + 1)
+            ElseIf argCount = 2 Then
+                n1 = Int(RequireNumber(args(0), "RANDOM"))
+                If gHasError Then Exit Function
+                n2 = Int(RequireNumber(args(1), "RANDOM"))
+                If gHasError Then Exit Function
+                If n1 > n2 Then
+                    tmp = n1 : n1 = n2 : n2 = tmp
+                End If
+                TryCallBuiltin = CDbl(Int((n2 - n1 + 1) * Rnd() + n1))
+            Else
+                Call RaiseError("RANDOM() takes 0, 1 or 2 arguments.")
+            End If
+
+        Case "UPPER"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            TryCallBuiltin = UCase(ValueToString(args(0)))
+
+        Case "LOWER"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            TryCallBuiltin = LCase(ValueToString(args(0)))
+
+        Case "ABS"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            n1 = RequireNumber(args(0), "ABS")
+            If Not gHasError Then TryCallBuiltin = Abs(n1)
+
+        Case "INT"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            n1 = RequireNumber(args(0), "INT")
+            If Not gHasError Then TryCallBuiltin = Int(n1)
+
+        Case "ROUND"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            n1 = RequireNumber(args(0), "ROUND")
+            If Not gHasError Then TryCallBuiltin = Round(n1)
+
+        Case "SQRT"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            n1 = RequireNumber(args(0), "SQRT")
+            If gHasError Then Exit Function
+            If n1 < 0 Then
+                Call RaiseError("SQRT cannot take a negative number.")
+                Exit Function
+            End If
+            TryCallBuiltin = CleanFloat(Sqr(n1))
+
+        Case "RND"
+            If Not CheckArgCount(uName, argCount, 0) Then Exit Function
+            TryCallBuiltin = CDbl(Rnd())
+
+        Case "RANDINT"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            n1 = Int(RequireNumber(args(0), "RANDINT"))
+            If gHasError Then Exit Function
+            n2 = Int(RequireNumber(args(1), "RANDINT"))
+            If gHasError Then Exit Function
+            If n1 > n2 Then
+                tmp = n1 : n1 = n2 : n2 = tmp
+            End If
+            TryCallBuiltin = CDbl(Int((n2 - n1 + 1) * Rnd() + n1))
+
+        Case "STR"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            TryCallBuiltin = ValueToString(args(0))
+
+        Case "NUM"
+            If Not CheckArgCount(uName, argCount, 1) Then Exit Function
+            If IsNumericVar(args(0)) Then
+                TryCallBuiltin = CDbl(args(0))
+            ElseIf VarType(args(0)) = vbString And IsNumericStrict(args(0)) Then
+                TryCallBuiltin = ToNumber(args(0))
+            Else
+                Call RaiseError("Cannot convert to a Number: " & ValueToString(args(0)))
+            End If
+
+        Case "MAX"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            n1 = RequireNumber(args(0), "MAX")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(args(1), "MAX")
+            If gHasError Then Exit Function
+            If n1 >= n2 Then TryCallBuiltin = n1 Else TryCallBuiltin = n2
+
+        Case "MIN"
+            If Not CheckArgCount(uName, argCount, 2) Then Exit Function
+            n1 = RequireNumber(args(0), "MIN")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(args(1), "MIN")
+            If gHasError Then Exit Function
+            If n1 <= n2 Then TryCallBuiltin = n1 Else TryCallBuiltin = n2
+
+        Case "SUBSTR"
+            If Not CheckArgCount(uName, argCount, 3) Then Exit Function
+            s1 = ValueToString(args(0))
+            n1 = Int(RequireNumber(args(1), "SUBSTR"))
+            If gHasError Then Exit Function
+            n2 = Int(RequireNumber(args(2), "SUBSTR"))
+            If gHasError Then Exit Function
+            If n1 < 1 Then n1 = 1
+            If n2 < 0 Then n2 = 0
+            TryCallBuiltin = Mid(s1, n1, n2)
+
+        Case Else
+            handled = False
+    End Select
+End Function
+
+Function CheckArgCount(ByVal fName, ByVal actual, ByVal expected)
+    If actual <> expected Then
+        Call RaiseError(fName & "() expects " & expected & " argument(s).")
+        CheckArgCount = False
+    Else
+        CheckArgCount = True
+    End If
+End Function
+
+' ==============================================================================
+'  EXPRESSIONS (CACHED BYTECODE COMPILER + FLAT STACK VM)
+' ==============================================================================
+Function EvalBinaryOp(ByVal leftVal, ByVal rightVal, ByVal op)
+    Dim n1, n2
+    EvalBinaryOp = Empty
+
+    Select Case op
+        Case TOK_PLUS
+            If IsNumericVar(leftVal) And IsNumericVar(rightVal) Then
+                EvalBinaryOp = CleanFloat(CDbl(leftVal) + CDbl(rightVal))
+            ElseIf VarType(leftVal) = vbString And VarType(rightVal) = vbString Then
+                EvalBinaryOp = leftVal & rightVal
+            ElseIf IsListVal(leftVal) And IsListVal(rightVal) Then
+                EvalBinaryOp = ConcatLists(leftVal, rightVal)
+            Else
+                Call RaiseError("Type error: '+' cannot be used between " & GetTypeName(leftVal) & " and " & GetTypeName(rightVal) & ". Use STR(...) to join text or NUM(...) to add numbers.")
+            End If
+
+        Case TOK_MINUS
+            n1 = RequireNumber(leftVal, "the '-' operator")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(rightVal, "the '-' operator")
+            If gHasError Then Exit Function
+            EvalBinaryOp = CleanFloat(n1 - n2)
+
+        Case TOK_MUL
+            n1 = RequireNumber(leftVal, "arithmetic")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(rightVal, "arithmetic")
+            If gHasError Then Exit Function
+            EvalBinaryOp = CleanFloat(n1 * n2)
+
+        Case TOK_DIV
+            n1 = RequireNumber(leftVal, "arithmetic")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(rightVal, "arithmetic")
+            If gHasError Then Exit Function
+            If n2 = 0 Then
+                Call RaiseError("Division by zero!")
+                Exit Function
+            End If
+            EvalBinaryOp = CleanFloat(n1 / n2)
+
+        Case TOK_MOD
+            n1 = RequireNumber(leftVal, "arithmetic")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(rightVal, "arithmetic")
+            If gHasError Then Exit Function
+            If n2 = 0 Then
+                Call RaiseError("Modulo by zero!")
+                Exit Function
+            End If
+            EvalBinaryOp = CleanFloat(n1 - Int(n1 / n2) * n2)
+
+        Case TOK_POW
+            n1 = RequireNumber(leftVal, "the '^' operator")
+            If gHasError Then Exit Function
+            n2 = RequireNumber(rightVal, "the '^' operator")
+            If gHasError Then Exit Function
+            EvalBinaryOp = CleanFloat(n1 ^ n2)
+
+        Case TOK_EQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LTE, TOK_GTE
+            EvalBinaryOp = CompareValues(leftVal, rightVal, op)
+
+        Case TOK_AND
+            EvalBinaryOp = (IsTruthy(leftVal) And IsTruthy(rightVal))
+
+        Case TOK_OR
+            EvalBinaryOp = (IsTruthy(leftVal) Or IsTruthy(rightVal))
+    End Select
+End Function
+
+Sub AddTok(ByVal tType, ByVal tVal)
+    If gTokCount > UBound(gTokTypes) Then
+        ReDim Preserve gTokTypes(gTokCount * 2)
+        ReDim Preserve gTokVals(gTokCount * 2)
+    End If
+    gTokTypes(gTokCount) = tType
+    gTokVals(gTokCount)  = tVal
+    gTokCount = gTokCount + 1
+End Sub
+
+Sub EmitOp(ByVal opCode, ByVal opArg)
+    If gBcCount > UBound(gBcOps) Then
+        ReDim Preserve gBcOps(gBcCount * 2)
+        ReDim Preserve gBcArgs(gBcCount * 2)
+    End If
+    gBcOps(gBcCount)  = opCode
+    gBcArgs(gBcCount) = opArg
+    gBcCount = gBcCount + 1
+End Sub
+
+Sub TokenizeToGlobals(ByVal src)
+    Dim i, n, ch, nxt, buf, closed, hasDot, word, uWord
+
+    gTokCount = 0
+    ReDim gTokTypes(15)
+    ReDim gTokVals(15)
+
+    i = 1
+    n = Len(src)
+
+    Do While i <= n
+        ch = Mid(src, i, 1)
+
+        If ch = " " Or ch = vbTab Then
+            i = i + 1
+
+        ElseIf ch = """" Then
+            i = i + 1
+            buf = ""
+            closed = False
+            Do While i <= n
+                ch = Mid(src, i, 1)
+                If ch = "\" And i < n Then
+                    nxt = Mid(src, i + 1, 1)
+                    Select Case nxt
+                        Case "n"  : buf = buf & vbCrLf
+                        Case "t"  : buf = buf & vbTab
+                        Case """" : buf = buf & """"
+                        Case "\"  : buf = buf & "\"
+                        Case Else : buf = buf & nxt
+                    End Select
+                    i = i + 2
+                ElseIf ch = """" Then
+                    closed = True
+                    i = i + 1
+                    Exit Do
+                Else
+                    buf = buf & ch
+                    i = i + 1
+                End If
+            Loop
+            If Not closed Then
+                Call RaiseError("Unclosed text (missing quote).")
+                Exit Sub
+            End If
+            Call AddTok(TOK_STR, buf)
+
+        ElseIf IsDigitChar(ch) Then
+            buf = ""
+            hasDot = False
+            Do While i <= n
+                ch = Mid(src, i, 1)
+                If IsDigitChar(ch) Then
+                    buf = buf & ch
+                    i = i + 1
+                ElseIf ch = "." And (Not hasDot) Then
+                    hasDot = True
+                    buf = buf & ch
+                    i = i + 1
+                Else
+                    Exit Do
+                End If
+            Loop
+            Call AddTok(TOK_NUM, ToNumber(buf))
+
+        ElseIf IsAlphaChar(ch) Or ch = "_" Then
+            word = ""
+            Do While i <= n
+                ch = Mid(src, i, 1)
+                If IsIdentChar(ch) Then
+                    word = word & ch
+                    i = i + 1
+                Else
+                    Exit Do
+                End If
+            Loop
+            uWord = UCase(word)
+            Select Case uWord
+                Case "TRUE"  : Call AddTok(TOK_BOOL, True)
+                Case "FALSE" : Call AddTok(TOK_BOOL, False)
+                Case "AND"   : Call AddTok(TOK_AND, "AND")
+                Case "OR"    : Call AddTok(TOK_OR, "OR")
+                Case "NOT"   : Call AddTok(TOK_NOT, "NOT")
+                Case Else    : Call AddTok(TOK_IDENT, word)
+            End Select
+
+        Else
+            nxt = ""
+            If i < n Then nxt = Mid(src, i + 1, 1)
+
+            If ch = "=" And nxt = "=" Then
+                Call AddTok(TOK_EQ, "==") : i = i + 2
+            ElseIf (ch = "!" And nxt = "=") Or (ch = "<" And nxt = ">") Then
+                Call AddTok(TOK_NEQ, "!=") : i = i + 2
+            ElseIf ch = "<" And nxt = "=" Then
+                Call AddTok(TOK_LTE, "<=") : i = i + 2
+            ElseIf ch = ">" And nxt = "=" Then
+                Call AddTok(TOK_GTE, ">=") : i = i + 2
+            Else
+                Select Case ch
+                    Case "+" : Call AddTok(TOK_PLUS, "+")
+                    Case "-" : Call AddTok(TOK_MINUS, "-")
+                    Case "*" : Call AddTok(TOK_MUL, "*")
+                    Case "/" : Call AddTok(TOK_DIV, "/")
+                    Case "%" : Call AddTok(TOK_MOD, "%")
+                    Case "^" : Call AddTok(TOK_POW, "^")
+                    Case "=" : Call AddTok(TOK_EQ, "=")
+                    Case "<" : Call AddTok(TOK_LT, "<")
+                    Case ">" : Call AddTok(TOK_GT, ">")
+                    Case "(" : Call AddTok(TOK_LPAREN, "(")
+                    Case ")" : Call AddTok(TOK_RPAREN, ")")
+                    Case "," : Call AddTok(TOK_COMMA, ",")
+                    Case "[" : Call AddTok(TOK_LBRACKET, "[")
+                    Case "]" : Call AddTok(TOK_RBRACKET, "]")
+                    Case Else
+                        Call RaiseError("Unknown character: '" & ch & "'")
+                        Exit Sub
+                End Select
+                i = i + 1
+            End If
+        End If
+    Loop
+
+    Call AddTok(TOK_EOF, "")
+End Sub
+
+Sub CompileExpr(ByVal minPrec)
+    Dim tType, identName, itemCount, argCount, op, prec, nextMin
+
+    If gHasError Then Exit Sub
+    tType = gTokTypes(gTokPos)
+
+    ' --- 1. Prefix / primary expression ---
+    If tType = TOK_NOT And minPrec <= 3 Then
+        gTokPos = gTokPos + 1
+        If gDepth >= gMaxDepth Then
+            Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+            Exit Sub
+        End If
+        gDepth = gDepth + 1
+        Call CompileExpr(3)
+        gDepth = gDepth - 1
+        If gHasError Then Exit Sub
+        Call EmitOp(OP_UNARY, TOK_NOT)
+
+    ElseIf tType = TOK_MINUS Or tType = TOK_PLUS Then
+        gTokPos = gTokPos + 1
+        If gDepth >= gMaxDepth Then
+            Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+            Exit Sub
+        End If
+        gDepth = gDepth + 1
+        Call CompileExpr(7)
+        gDepth = gDepth - 1
+        If gHasError Then Exit Sub
+        Call EmitOp(OP_UNARY, tType)
+
+    Else
+        If tType = TOK_NUM Or tType = TOK_STR Or tType = TOK_BOOL Then
+            Call EmitOp(OP_CONST, gTokVals(gTokPos))
+            gTokPos = gTokPos + 1
+
+        ElseIf tType = TOK_LBRACKET Then
+            gTokPos = gTokPos + 1
+            itemCount = 0
+            If gTokTypes(gTokPos) <> TOK_RBRACKET Then
+                Do
+                    If gDepth >= gMaxDepth Then
+                        Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+                        Exit Sub
+                    End If
+                    gDepth = gDepth + 1
+                    Call CompileExpr(1)
+                    gDepth = gDepth - 1
+                    If gHasError Then Exit Sub
+                    itemCount = itemCount + 1
+                    If gTokTypes(gTokPos) = TOK_COMMA Then
+                        gTokPos = gTokPos + 1
+                    Else
+                        Exit Do
+                    End If
+                Loop
+            End If
+            If gTokTypes(gTokPos) <> TOK_RBRACKET Then
+                Call RaiseError("Missing ']' in list.")
+                Exit Sub
+            End If
+            gTokPos = gTokPos + 1
+            Call EmitOp(OP_LIST, itemCount)
+
+        ElseIf tType = TOK_IDENT Then
+            identName = gTokVals(gTokPos)
+            gTokPos = gTokPos + 1
+            If gTokTypes(gTokPos) = TOK_LPAREN Then
+                gTokPos = gTokPos + 1
+                argCount = 0
+                If gTokTypes(gTokPos) <> TOK_RPAREN Then
+                    Do
+                        If gDepth >= gMaxDepth Then
+                            Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+                            Exit Sub
+                        End If
+                        gDepth = gDepth + 1
+                        Call CompileExpr(1)
+                        gDepth = gDepth - 1
+                        If gHasError Then Exit Sub
+                        argCount = argCount + 1
+                        If gTokTypes(gTokPos) = TOK_COMMA Then
+                            gTokPos = gTokPos + 1
+                        Else
+                            Exit Do
+                        End If
+                    Loop
+                End If
+                If gTokTypes(gTokPos) <> TOK_RPAREN Then
+                    Call RaiseError("Missing ')' in function call: " & identName)
+                    Exit Sub
+                End If
+                gTokPos = gTokPos + 1
+                Call EmitOp(OP_CALL, Array(identName, argCount, UCase(identName), LCase(identName)))
+            Else
+                Call EmitOp(OP_VAR, identName)
+            End If
+
+        ElseIf tType = TOK_LPAREN Then
+            gTokPos = gTokPos + 1
+            If gDepth >= gMaxDepth Then
+                Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+                Exit Sub
+            End If
+            gDepth = gDepth + 1
+            Call CompileExpr(1)
+            gDepth = gDepth - 1
+            If gHasError Then Exit Sub
+            If gTokTypes(gTokPos) <> TOK_RPAREN Then
+                Call RaiseError("Missing closing ')'.")
+                Exit Sub
+            End If
+            gTokPos = gTokPos + 1
+
+        Else
+            Call RaiseError("Invalid or missing expression.")
+            Exit Sub
+        End If
+
+        ' --- 2. Postfix indexing: target[index] ---
+        Do While (Not gHasError) And gTokTypes(gTokPos) = TOK_LBRACKET
+            gTokPos = gTokPos + 1
+            If gDepth >= gMaxDepth Then
+                Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+                Exit Sub
+            End If
+            gDepth = gDepth + 1
+            Call CompileExpr(1)
+            gDepth = gDepth - 1
+            If gHasError Then Exit Sub
+            If gTokTypes(gTokPos) <> TOK_RBRACKET Then
+                Call RaiseError("Missing ']' in index.")
+                Exit Sub
+            End If
+            gTokPos = gTokPos + 1
+            Call EmitOp(OP_INDEX, Empty)
+        Loop
+    End If
+
+    ' --- 3. Binary operator loop (precedence climbing) ---
+    Do While Not gHasError
+        op = gTokTypes(gTokPos)
+        Select Case op
+            Case TOK_OR
+                prec = 1 : nextMin = 2
+            Case TOK_AND
+                prec = 2 : nextMin = 3
+            Case TOK_EQ, TOK_NEQ, TOK_LT, TOK_GT, TOK_LTE, TOK_GTE
+                prec = 4 : nextMin = 5
+            Case TOK_PLUS, TOK_MINUS
+                prec = 5 : nextMin = 6
+            Case TOK_MUL, TOK_DIV, TOK_MOD
+                prec = 6 : nextMin = 7
+            Case TOK_POW
+                prec = 8 : nextMin = 7
+            Case Else
+                Exit Do
+        End Select
+
+        If prec < minPrec Then Exit Do
+        gTokPos = gTokPos + 1
+
+        If gDepth >= gMaxDepth Then
+            Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+            Exit Sub
+        End If
+        gDepth = gDepth + 1
+        Call CompileExpr(nextMin)
+        gDepth = gDepth - 1
+        If gHasError Then Exit Sub
+
+        Call EmitOp(OP_BIN, op)
+    Loop
+End Sub
+
+Function CompileExpression(ByVal src)
+    CompileExpression = Empty
+
+    Call TokenizeToGlobals(src)
+    If gHasError Then Exit Function
+
+    gTokPos  = 0
+    gBcCount = 0
+    ReDim gBcOps(15)
+    ReDim gBcArgs(15)
+
+    Call CompileExpr(1)
+    If gHasError Then Exit Function
+
+    If gTokTypes(gTokPos) <> TOK_EOF Then
+        Call RaiseError("Unexpected symbol in expression: " & ValueToString(gTokVals(gTokPos)))
+        Exit Function
+    End If
+
+    If gBcCount > 0 Then
+        ReDim Preserve gBcOps(gBcCount - 1)
+        ReDim Preserve gBcArgs(gBcCount - 1)
+    End If
+
+    CompileExpression = Array(gBcOps, gBcArgs, gBcCount)
+End Function
+
+Function EvalExpr(ByVal exprStr)
+    Dim cached, bcOps, bcArgs, bcCount
+    Dim op0, op1, leftVal, rightVal
+    Dim stk(), sp, ip, op, arg, v1, n1, newList, obj, argCnt, j, args()
+    Dim fName, uName, lName, handled, fnInfo, bodyStart, bodyEnd, paramsArr, paramCount
+    Dim newScope, savedLine, fnRetVal, fnDidRet, fnDidBrk, fnDidCont, sugg
+
+    EvalExpr = Empty
+
+    If gTokenCache.Exists(exprStr) Then
+        cached = gTokenCache(exprStr)
+    Else
+        cached = CompileExpression(exprStr)
+        If gHasError Then Exit Function
+        gTokenCache(exprStr) = cached
+    End If
+
+    bcOps   = cached(0)
+    bcArgs  = cached(1)
+    bcCount = cached(2)
+
+    ' Fast path: single constant or variable
+    If bcCount = 1 Then
+        op0 = bcOps(0)
+        If op0 = OP_CONST Then
+            EvalExpr = bcArgs(0)
+            Exit Function
+        ElseIf op0 = OP_VAR Then
+            EvalExpr = GetVar(bcArgs(0))
+            Exit Function
+        End If
+
+    ' Fast path: simple binary expression (e.g. total + 1, i <= 200, n - 1)
+    ElseIf bcCount = 3 Then
+        If bcOps(2) = OP_BIN Then
+            op0 = bcOps(0)
+            op1 = bcOps(1)
+            If (op0 = OP_CONST Or op0 = OP_VAR) And (op1 = OP_CONST Or op1 = OP_VAR) Then
+                If op0 = OP_VAR Then
+                    leftVal = GetVar(bcArgs(0))
+                    If gHasError Then Exit Function
+                Else
+                    leftVal = bcArgs(0)
+                End If
+                If op1 = OP_VAR Then
+                    rightVal = GetVar(bcArgs(1))
+                    If gHasError Then Exit Function
+                Else
+                    rightVal = bcArgs(1)
+                End If
+                EvalExpr = EvalBinaryOp(leftVal, rightVal, bcArgs(2))
+                Exit Function
+            End If
+        End If
+    End If
+
+    ' General flat stack VM loop (uses no extra VBScript call depth)
+    ReDim stk(bcCount)
+    sp = 0
+
+    For ip = 0 To bcCount - 1
+        op = bcOps(ip)
+        Select Case op
+            Case OP_CONST
+                stk(sp) = bcArgs(ip)
+                sp = sp + 1
+
+            Case OP_VAR
+                v1 = GetVar(bcArgs(ip))
+                If gHasError Then Exit For
+                stk(sp) = v1
+                sp = sp + 1
+
+            Case OP_UNARY
+                sp = sp - 1
+                v1 = stk(sp)
+                arg = bcArgs(ip)
+                If arg = TOK_MINUS Then
+                    n1 = RequireNumber(v1, "unary minus")
+                    If gHasError Then Exit For
+                    v1 = CleanFloat(-n1)
+                ElseIf arg = TOK_PLUS Then
+                    v1 = RequireNumber(v1, "unary plus")
+                    If gHasError Then Exit For
+                Else
+                    v1 = (Not IsTruthy(v1))
+                End If
+                stk(sp) = v1
+                sp = sp + 1
+
+            Case OP_BIN
+                sp = sp - 2
+                v1 = EvalBinaryOp(stk(sp), stk(sp + 1), bcArgs(ip))
+                If gHasError Then Exit For
+                stk(sp) = v1
+                sp = sp + 1
+
+            Case OP_INDEX
+                sp = sp - 2
+                v1 = GetIndexValue(stk(sp), stk(sp + 1))
+                If gHasError Then Exit For
+                stk(sp) = v1
+                sp = sp + 1
+
+            Case OP_LIST
+                argCnt = bcArgs(ip)
+                newList = CreateList()
+                Set obj = GetListObj(newList)
+                sp = sp - argCnt
+                For j = 0 To argCnt - 1
+                    Call obj.Push(stk(sp + j))
+                Next
+                stk(sp) = newList
+                sp = sp + 1
+
+            Case OP_CALL
+                arg    = bcArgs(ip)
+                fName  = arg(0)
+                argCnt = arg(1)
+                uName  = arg(2)
+                lName  = arg(3)
+
+                sp = sp - argCnt
+                If argCnt > 0 Then
+                    ReDim args(argCnt - 1)
+                    For j = 0 To argCnt - 1
+                        args(j) = stk(sp + j)
+                    Next
+                Else
+                    ReDim args(0)
+                End If
+
+                handled = False
+                v1 = TryCallBuiltin(uName, args, argCnt, handled)
+                If handled Then
+                    If gHasError Then Exit For
+                    stk(sp) = v1
+                    sp = sp + 1
+                Else
+                    If Not gFunctions.Exists(lName) Then
+                        sugg = SuggestFunctionName(fName)
+                        If sugg <> "" Then
+                            Call RaiseError("""" & fName & """ is not a known function, did you mean """ & sugg & """?")
+                        Else
+                            Call RaiseError("Undefined function: " & fName)
+                        End If
+                        Exit For
+                    End If
+
+                    fnInfo     = gFunctions(lName)
+                    bodyStart  = fnInfo(0)
+                    bodyEnd    = fnInfo(1)
+                    paramsArr  = fnInfo(2)
+                    paramCount = fnInfo(3)
+
+                    If argCnt <> paramCount Then
+                        Call RaiseError("'" & fName & "' expects " & paramCount & " parameter(s), got " & argCnt & ".")
+                        Exit For
+                    End If
+
+                    If gDepth >= gMaxDepth Then
+                        Call RaiseError("Maximum nesting depth exceeded (stack overflow).")
+                        Exit For
+                    End If
+
+                    Set newScope = CreateObject("Scripting.Dictionary")
+                    newScope.CompareMode = 1
+                    For j = 0 To paramCount - 1
+                        newScope(paramsArr(j)) = args(j)
+                    Next
+
+                    gScopeTop = gScopeTop + 1
+                    ReDim Preserve gScopeStack(gScopeTop)
+                    Set gScopeStack(gScopeTop) = newScope
+
+                    savedLine = gCurrentLine
+                    fnRetVal  = Empty
+                    fnDidRet  = False
+                    fnDidBrk  = False
+                    fnDidCont = False
+
+                    If bodyStart <= bodyEnd Then
+                        Call ExecuteBlock(bodyStart, bodyEnd, fnRetVal, fnDidRet, fnDidBrk, fnDidCont)
+                    End If
+
+                    gCurrentLine = savedLine
+
+                    Set gScopeStack(gScopeTop) = Nothing
+                    gScopeTop = gScopeTop - 1
+                    ReDim Preserve gScopeStack(gScopeTop)
+
+                    If gHasError Then Exit For
+                    stk(sp) = fnRetVal
+                    sp = sp + 1
+                End If
+        End Select
+    Next
+
+    If (Not gHasError) And sp > 0 Then
+        EvalExpr = stk(sp - 1)
+    End If
+End Function
+
+' ==============================================================================
+'  TYPES, NUMBER PRECISION, COMPARISON AND TEXT HELPERS
+' ==============================================================================
+Function GetTypeName(ByVal v)
+    Dim t
+    If IsListVal(v) Then
+        GetTypeName = "List"
+        Exit Function
+    End If
+    t = VarType(v)
+    If t = vbString Then
+        GetTypeName = "Text"
+    ElseIf t = vbBoolean Then
+        GetTypeName = "Boolean"
+    ElseIf IsNumericVar(v) Then
+        GetTypeName = "Number"
+    Else
+        GetTypeName = "Empty"
+    End If
+End Function
+
+Function CleanFloat(ByVal n)
+    Dim r
+    n = CDbl(n)
+    If Abs(n) > 1E-11 And Abs(n) < 1E12 Then
+        r = Round(n, 12)
+        If Abs(n - r) <= 1E-14 * Abs(n) Then
+            CleanFloat = CDbl(r)
+            Exit Function
+        End If
+    End If
+    CleanFloat = n
+End Function
+
+Function ValuesEqual(ByVal a, ByVal b, ByVal depth)
+    If IsListVal(a) And IsListVal(b) Then
+        ValuesEqual = ListsEqual(a, b, depth)
+    ElseIf IsNumericVar(a) And IsNumericVar(b) Then
+        ValuesEqual = (CDbl(a) = CDbl(b))
+    ElseIf VarType(a) = vbString And VarType(b) = vbString Then
+        ValuesEqual = (a = b)
+    ElseIf VarType(a) = vbBoolean And VarType(b) = vbBoolean Then
+        ValuesEqual = (a = b)
+    Else
+        ValuesEqual = False
+    End If
+End Function
+
+Function CompareValues(ByVal a, ByVal b, ByVal op)
+    Dim aIsNum, bIsNum, aIsStr, bIsStr, n1, n2
+
+    If op = TOK_EQ Then
+        CompareValues = ValuesEqual(a, b, 0)
+        Exit Function
+    ElseIf op = TOK_NEQ Then
+        CompareValues = (Not ValuesEqual(a, b, 0))
+        Exit Function
+    End If
+
+    aIsStr = (VarType(a) = vbString)
+    bIsStr = (VarType(b) = vbString)
+    aIsNum = IsNumericVar(a)
+    bIsNum = IsNumericVar(b)
+
+    If aIsNum And bIsNum Then
+        n1 = CDbl(a)
+        n2 = CDbl(b)
+        Select Case op
+            Case TOK_LT  : CompareValues = (n1 < n2)
+            Case TOK_GT  : CompareValues = (n1 > n2)
+            Case TOK_LTE : CompareValues = (n1 <= n2)
+            Case TOK_GTE : CompareValues = (n1 >= n2)
+        End Select
+    ElseIf aIsStr And bIsStr Then
+        Select Case op
+            Case TOK_LT  : CompareValues = (a < b)
+            Case TOK_GT  : CompareValues = (a > b)
+            Case TOK_LTE : CompareValues = (a <= b)
+            Case TOK_GTE : CompareValues = (a >= b)
+        End Select
+    Else
+        Call RaiseError("Type error: cannot order-compare " & GetTypeName(a) & " and " & GetTypeName(b) & ".")
+        CompareValues = False
+    End If
+End Function
+
+Function IsNumericVar(ByVal v)
+    Dim t
+    If IsArray(v) Then
+        IsNumericVar = False
+        Exit Function
+    End If
+    t = VarType(v)
+    IsNumericVar = (t = vbInteger Or t = vbLong Or t = vbSingle Or t = vbDouble Or t = vbByte Or t = vbCurrency)
+End Function
+
+Function RequireNumber(ByVal v, ByVal context)
+    If IsNumericVar(v) Then
+        RequireNumber = CDbl(v)
+    Else
+        Call RaiseError("Type error: " & context & " expects a Number, got: " & GetTypeName(v) & " (" & ValueToRepr(v, "") & ").")
+        RequireNumber = 0
+    End If
+End Function
+
+Function IsTruthy(ByVal v)
+    Dim t, obj
+    If IsListVal(v) Then
+        Set obj = GetListObj(v)
+        IsTruthy = (obj.Count > 0)
+        Exit Function
+    End If
+    t = VarType(v)
+    If t = vbBoolean Then
+        IsTruthy = v
+    ElseIf t = vbEmpty Or t = vbNull Then
+        IsTruthy = False
+    ElseIf t = vbString Then
+        IsTruthy = (Len(v) > 0)
+    ElseIf IsNumericVar(v) Then
+        IsTruthy = (CDbl(v) <> 0)
+    Else
+        IsTruthy = False
+    End If
+End Function
+
+Function FormatNumberDot(ByVal v)
+    Dim s
+    s = Replace(CStr(CleanFloat(v)), gDecSep, ".")
+    If Left(s, 1) = "." Then s = "0" & s
+    If Left(s, 2) = "-." Then s = "-0." & Mid(s, 3)
+    FormatNumberDot = s
+End Function
+
+Function ValueToString(ByVal v)
+    Dim t
+    If IsListVal(v) Then
+        ValueToString = ListToString(v, "")
+        Exit Function
+    End If
+    t = VarType(v)
+    If t = vbEmpty Or t = vbNull Then
+        ValueToString = ""
+    ElseIf t = vbBoolean Then
+        If v Then ValueToString = "TRUE" Else ValueToString = "FALSE"
+    ElseIf IsNumericVar(v) Then
+        ValueToString = FormatNumberDot(v)
+    Else
+        ValueToString = CStr(v)
+    End If
+End Function
+
+Function ValueToRepr(ByVal v, ByVal visited)
+    If IsListVal(v) Then
+        ValueToRepr = ListToString(v, visited)
+    ElseIf VarType(v) = vbString Then
+        ValueToRepr = """" & v & """"
+    Else
+        ValueToRepr = ValueToString(v)
+    End If
+End Function
+
+Function ToNumber(ByVal s)
+    ToNumber = CDbl(Replace(Trim(CStr(s)), ".", gDecSep))
+End Function
+
+Function IsNumericStrict(ByVal s)
+    Dim i, ch, hasDot, startIdx
+    s = Trim(CStr(s))
+    If s = "" Then
+        IsNumericStrict = False
+        Exit Function
+    End If
+    startIdx = 1
+    If Left(s, 1) = "-" Or Left(s, 1) = "+" Then
+        If Len(s) = 1 Then
+            IsNumericStrict = False
+            Exit Function
+        End If
+        startIdx = 2
+    End If
+    hasDot = False
+    For i = startIdx To Len(s)
+        ch = Mid(s, i, 1)
+        If ch = "." Then
+            If hasDot Then
+                IsNumericStrict = False
+                Exit Function
+            End If
+            hasDot = True
+        ElseIf Not IsDigitChar(ch) Then
+            IsNumericStrict = False
+            Exit Function
+        End If
+    Next
+    IsNumericStrict = True
+End Function
+
+Function StripComment(ByVal line)
+    Dim i, n, ch, inQuote
+    n = Len(line)
+    inQuote = False
+    i = 1
+    Do While i <= n
+        ch = Mid(line, i, 1)
+        If inQuote Then
+            If ch = "\" And i < n Then
+                i = i + 2
+            Else
+                If ch = """" Then inQuote = False
+                i = i + 1
+            End If
+        Else
+            If ch = """" Then
+                inQuote = True
+                i = i + 1
+            ElseIf ch = "#" Then
+                StripComment = Trim(Left(line, i - 1))
+                Exit Function
+            Else
+                i = i + 1
+            End If
+        End If
+    Loop
+    StripComment = Trim(line)
+End Function
+
+Function GetFirstTokenRaw(ByVal line)
+    Dim i, n, ch
+    n = Len(line)
+    i = 1
+    Do While i <= n
+        ch = Mid(line, i, 1)
+        If IsIdentChar(ch) Then
+            i = i + 1
+        Else
+            Exit Do
+        End If
+    Loop
+    GetFirstTokenRaw = Left(line, i - 1)
+End Function
+
+Function GetFirstKeyword(ByVal line)
+    GetFirstKeyword = UCase(GetFirstTokenRaw(line))
+End Function
+
+Function StripTrailingKeyword(ByVal text, ByVal kw)
+    Dim kwLen
+    text = Trim(text)
+    kwLen = Len(kw)
+    If Len(text) > kwLen Then
+        If UCase(Right(text, kwLen)) = UCase(kw) Then
+            If Not IsIdentChar(Mid(text, Len(text) - kwLen, 1)) Then
+                StripTrailingKeyword = Trim(Left(text, Len(text) - kwLen))
+                Exit Function
+            End If
+        End If
+    End If
+    StripTrailingKeyword = text
+End Function
+
+Function FindAssignEquals(ByVal text)
+    Dim i, n, ch, prevCh, nextCh, inQuote, pDepth, bDepth
+    n = Len(text)
+    inQuote = False
+    pDepth = 0
+    bDepth = 0
+    i = 1
+    Do While i <= n
+        ch = Mid(text, i, 1)
+        If inQuote Then
+            If ch = "\" And i < n Then
+                i = i + 2
+            Else
+                If ch = """" Then inQuote = False
+                i = i + 1
+            End If
+        Else
+            If ch = """" Then
+                inQuote = True
+            ElseIf ch = "(" Then
+                pDepth = pDepth + 1
+            ElseIf ch = ")" Then
+                pDepth = pDepth - 1
+            ElseIf ch = "[" Then
+                bDepth = bDepth + 1
+            ElseIf ch = "]" Then
+                bDepth = bDepth - 1
+            ElseIf ch = "=" And pDepth = 0 And bDepth = 0 Then
+                prevCh = ""
+                nextCh = ""
+                If i > 1 Then prevCh = Mid(text, i - 1, 1)
+                If i < n Then nextCh = Mid(text, i + 1, 1)
+                If prevCh <> "=" And prevCh <> "!" And prevCh <> "<" And prevCh <> ">" And nextCh <> "=" Then
+                    FindAssignEquals = i
+                    Exit Function
+                End If
+            End If
+            i = i + 1
+        End If
+    Loop
+    FindAssignEquals = 0
+End Function
+
+Function FindKeywordOutside(ByVal text, ByVal kw)
+    Dim i, n, kwLen, kwUpper, ch, inQuote, pDepth, bDepth, beforeOk, afterOk
+    n = Len(text)
+    kwUpper = UCase(kw)
+    kwLen = Len(kwUpper)
+    inQuote = False
+    pDepth = 0
+    bDepth = 0
+    i = 1
+
+    Do While i <= n
+        ch = Mid(text, i, 1)
+        If inQuote Then
+            If ch = "\" And i < n Then
+                i = i + 2
+            Else
+                If ch = """" Then inQuote = False
+                i = i + 1
+            End If
+        Else
+            If ch = """" Then
+                inQuote = True
+                i = i + 1
+            ElseIf ch = "(" Then
+                pDepth = pDepth + 1
+                i = i + 1
+            ElseIf ch = ")" Then
+                pDepth = pDepth - 1
+                i = i + 1
+            ElseIf ch = "[" Then
+                bDepth = bDepth + 1
+                i = i + 1
+            ElseIf ch = "]" Then
+                bDepth = bDepth - 1
+                i = i + 1
+            Else
+                If pDepth = 0 And bDepth = 0 Then
+                    If i + kwLen - 1 <= n Then
+                        If UCase(Mid(text, i, kwLen)) = kwUpper Then
+                            beforeOk = True
+                            If i > 1 Then
+                                If IsIdentChar(Mid(text, i - 1, 1)) Then beforeOk = False
+                            End If
+                            afterOk = True
+                            If i + kwLen <= n Then
+                                If IsIdentChar(Mid(text, i + kwLen, 1)) Then afterOk = False
+                            End If
+                            If beforeOk And afterOk Then
+                                FindKeywordOutside = i
+                                Exit Function
+                            End If
+                        End If
+                    End If
+                End If
+                i = i + 1
+            End If
+        End If
+    Loop
+    FindKeywordOutside = 0
+End Function
+
+Function IsDigitChar(ByVal ch)
+    Dim c
+    c = Asc(ch)
+    IsDigitChar = (c >= 48 And c <= 57)
+End Function
+
+Function IsAlphaChar(ByVal ch)
+    Dim c
+    c = Asc(ch)
+    IsAlphaChar = ((c >= 65 And c <= 90) Or (c >= 97 And c <= 122))
+End Function
+
+Function IsIdentChar(ByVal ch)
+    IsIdentChar = (IsAlphaChar(ch) Or IsDigitChar(ch) Or ch = "_")
+End Function
+
+Function IsValidIdentifier(ByVal s)
+    Dim i
+    If s = "" Then
+        IsValidIdentifier = False
+        Exit Function
+    End If
+    If Not (IsAlphaChar(Left(s, 1)) Or Left(s, 1) = "_") Then
+        IsValidIdentifier = False
+        Exit Function
+    End If
+    For i = 2 To Len(s)
+        If Not IsIdentChar(Mid(s, i, 1)) Then
+            IsValidIdentifier = False
+            Exit Function
+        End If
+    Next
+    IsValidIdentifier = True
+End Function
+</script>
+</body>
+</html>
